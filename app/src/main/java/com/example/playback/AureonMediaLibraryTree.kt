@@ -10,6 +10,8 @@ import androidx.media3.session.MediaConstants
 import com.example.model.Album
 import com.example.model.Artist
 import com.example.model.Playlist
+import com.example.model.SortCriteria
+import com.example.model.SortDirection
 import com.example.model.Track
 import com.example.viewmodel.AureonViewModel
 
@@ -52,13 +54,16 @@ object AureonMediaLibraryTree {
                 tracks: List<Track>,
                 playlists: List<Playlist>,
                 favoriteAlbumIds: Set<String>,
+                sortCriteria: SortCriteria = SortCriteria.YEAR,
+                sortDirection: SortDirection = SortDirection.ASCENDING,
             ): LibrarySnapshot {
                 val playable = tracks.filter { !it.isDemo && it.contentUri.isNotBlank() && it.isAvailable }
-                val albums = AureonViewModel.buildAlbumsFromTracks(
+                val unsortedAlbums = AureonViewModel.buildAlbumsFromTracks(
                     tracks = playable,
                     palettes = emptyMap(),
                     favAlbumIds = favoriteAlbumIds,
-                ).sortedBy { it.title.lowercase() }
+                )
+                val albums = AureonViewModel.sortAlbums(unsortedAlbums, sortCriteria, sortDirection)
 
                 val trackCountByArtist = playable.groupingBy { it.albumArtist.ifBlank { it.artist } }.eachCount()
                 val artists = albums.groupBy { it.artist }.map { (name, artistAlbums) ->
@@ -142,16 +147,24 @@ object AureonMediaLibraryTree {
             }
             mediaId.startsWith(ALBUM_PREFIX) -> {
                 val albumId = mediaId.removePrefix(ALBUM_PREFIX)
-                val albumTracks = snapshot.playableTracks
-                    .filter { it.albumId == albumId }
-                    .sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
+                val albumTracks = ContinuousPlaybackEngine.sortAlbumTracks(
+                    snapshot.playableTracks.filter { it.albumId == albumId }
+                )
                 albumTracks to 0
             }
             mediaId.startsWith(ARTIST_PREFIX) -> {
                 val artistName = mediaId.removePrefix(ARTIST_PREFIX)
                 val artistTracks = snapshot.playableTracks
                     .filter { it.albumArtist.ifBlank { it.artist }.equals(artistName, ignoreCase = true) }
-                    .sortedWith(compareBy({ it.year }, { it.albumTitle.lowercase() }, { it.discNumber }, { it.trackNumber }))
+                    .sortedWith(
+                        compareBy(
+                            { it.year },
+                            { it.albumTitle.lowercase() },
+                            { if (it.discNumber > 0) it.discNumber else 1 },
+                            { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE },
+                            { it.title.ifBlank { it.fileName }.lowercase() },
+                        )
+                    )
                 artistTracks to 0
             }
             mediaId.startsWith(PLAYLIST_PREFIX) -> {
@@ -164,9 +177,9 @@ object AureonMediaLibraryTree {
                 // Direct track ID: build its album queue starting at the requested track so
                 // steering-wheel Next/Previous controls advance seamlessly through the album.
                 val track = snapshot.tracksById[mediaId] ?: return emptyList<Track>() to 0
-                val albumTracks = snapshot.playableTracks
-                    .filter { it.albumId == track.albumId }
-                    .sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
+                val albumTracks = ContinuousPlaybackEngine.sortAlbumTracks(
+                    snapshot.playableTracks.filter { it.albumId == track.albumId }
+                )
                 val idx = albumTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
                 if (albumTracks.isNotEmpty()) albumTracks to idx else listOf(track) to 0
             }
@@ -264,10 +277,9 @@ object AureonMediaLibraryTree {
 
             parentId.startsWith(ALBUM_PREFIX) -> {
                 val albumId = parentId.removePrefix(ALBUM_PREFIX)
-                snapshot.playableTracks
-                    .filter { it.albumId == albumId }
-                    .sortedWith(compareBy({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
-                    .map { buildTrackItem(it) }
+                ContinuousPlaybackEngine.sortAlbumTracks(
+                    snapshot.playableTracks.filter { it.albumId == albumId }
+                ).map { buildTrackItem(it) }
             }
 
             parentId.startsWith(ARTIST_PREFIX) -> {

@@ -104,12 +104,11 @@ class AccentColorUtilsTest {
         assertTrue(defaults.amoledMode)
         assertTrue(defaults.dynamicColorsEnabled)
         assertEquals(0xFF7955DC.toInt(), defaults.manualAccentArgb)
-        assertNotNull(defaults.sidebarPreferences)
+        assertNotNull(defaults.topNavigationPreferences)
 
         assertTrue(DesignTokens.AMBIENT_GLOW_INTENSITY in 0.1f..1.0f)
         assertEquals(1.0f, DesignTokens.COVER_SIZE_SCALE, 0.001f)
         assertEquals(1.0f, DesignTokens.TEXT_SCALE, 0.001f)
         assertTrue(GestureDefaults.HAPTIC_FEEDBACK_ENABLED)
-        assertTrue(GestureDefaults.PINCH_ZOOM_ENABLED)
     }
 }

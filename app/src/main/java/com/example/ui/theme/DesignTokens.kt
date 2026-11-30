@@ -25,7 +25,6 @@ object GestureDefaults {
     const val INERTIA_INTENSITY: Float = 1.0f
     const val ANIMATION_SPEED: Float = 1.0f
     const val HAPTIC_FEEDBACK_ENABLED: Boolean = true
-    const val PINCH_ZOOM_ENABLED: Boolean = true
 
     fun isSystemReduceMotionEnabled(context: Context): Boolean {
         return try {

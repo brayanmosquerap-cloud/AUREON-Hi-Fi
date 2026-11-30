@@ -22,7 +22,7 @@ import org.junit.Test
 class AdaptiveLayoutManagerTest {
 
     @Test
-    fun compactAndLargePhonesPortrait_resolveToPhonePortraitWithoutLeftSidebar() {
+    fun compactAndLargePhonesPortrait_resolveToPhonePortraitFullWidth() {
         val compactPhone = AdaptiveLayoutManager.resolve(
             widthDp = 360f,
             heightDp = 780f,
@@ -30,7 +30,6 @@ class AdaptiveLayoutManagerTest {
         )
         assertEquals(PresentationMode.PHONE_PORTRAIT, compactPhone.mode)
         assertEquals(WindowWidthClass.COMPACT, compactPhone.widthClass)
-        assertFalse(compactPhone.useLeftSidebar)
         assertTrue(compactPhone.showTimeline)
         assertEquals(1, compactPhone.maxSideSpinesEachSide)
 
@@ -42,12 +41,11 @@ class AdaptiveLayoutManagerTest {
         assertEquals(PresentationMode.PHONE_PORTRAIT, largePhone.mode)
         assertEquals(WindowWidthClass.COMPACT, largePhone.widthClass)
         assertEquals(WindowHeightClass.EXPANDED, largePhone.heightClass)
-        assertFalse(largePhone.useLeftSidebar)
         assertEquals(2, largePhone.maxSideSpinesEachSide)
     }
 
     @Test
-    fun phonesInLandscape_resolveToPhoneLandscapeWithCompactRail() {
+    fun phonesInLandscape_resolveToPhoneLandscapeWithAdaptiveTimeline() {
         val phoneLandscape = AdaptiveLayoutManager.resolve(
             widthDp = 844f,
             heightDp = 390f,
@@ -55,8 +53,6 @@ class AdaptiveLayoutManagerTest {
         )
         assertEquals(PresentationMode.PHONE_LANDSCAPE, phoneLandscape.mode)
         assertEquals(WindowHeightClass.COMPACT, phoneLandscape.heightClass)
-        assertTrue(phoneLandscape.useLeftSidebar)
-        assertTrue(phoneLandscape.useCompactRail)
         assertFalse(phoneLandscape.showTimeline) // < 430dp height hides timeline to preserve cover height
 
         val tallPhoneLandscape = AdaptiveLayoutManager.resolve(
@@ -69,31 +65,24 @@ class AdaptiveLayoutManagerTest {
     }
 
     @Test
-    fun tabletsInPortraitAndLandscape_preserveReferenceDesignTokens() {
-        // 8" tablet portrait
+    fun tabletsInPortraitAndLandscape_preserveDesignTokensAndFullBleedSpace() {
         val tablet8Portrait = AdaptiveLayoutManager.resolve(
             widthDp = 600f,
             heightDp = 960f,
             preference = InterfaceModePreference.AUTO,
         )
         assertEquals(PresentationMode.TABLET_PORTRAIT, tablet8Portrait.mode)
-        assertFalse(tablet8Portrait.useLeftSidebar) // < 720dp uses compact bottom nav
 
-        // 11" tablet portrait
         val tablet11Portrait = AdaptiveLayoutManager.resolve(
             widthDp = 800f,
             heightDp = 1280f,
             preference = InterfaceModePreference.AUTO,
         )
         assertEquals(PresentationMode.TABLET_PORTRAIT, tablet11Portrait.mode)
-        assertTrue(tablet11Portrait.useLeftSidebar)
 
-        // 10"-14" tablets landscape -> exact reference TABLET_LANDSCAPE preserved
         listOf(960f to 600f, 1280f to 800f, 1480f to 920f).forEach { (w, h) ->
             val spec = AdaptiveLayoutManager.resolve(w, h, InterfaceModePreference.AUTO)
             assertEquals(PresentationMode.TABLET_LANDSCAPE, spec.mode)
-            assertTrue(spec.useLeftSidebar)
-            assertFalse(spec.useCompactRail)
             assertTrue(spec.showTimeline)
             assertEquals(DesignTokens.COLLAPSED_SPINE_WIDTH_DP, spec.collapsedSpineWidthDp, 0.001f)
             assertEquals(DesignTokens.ALBUM_GAP_DP, spec.albumGapDp, 0.001f)
@@ -120,7 +109,6 @@ class AdaptiveLayoutManagerTest {
             assertEquals("Expected NATIVE_CAR for ${w}x${h}", PresentationMode.NATIVE_CAR, spec.mode)
         }
 
-        // Ultra-wide panoramic head unit without car UI flag still auto-detects NATIVE_CAR
         val ultraWideHeadUnit = AdaptiveLayoutManager.resolve(
             widthDp = 1280f,
             heightDp = 480f,
@@ -134,7 +122,6 @@ class AdaptiveLayoutManagerTest {
 
     @Test
     fun androidAutoConnectionOnPhone_neverReplacesLocalPhoneComposeInterface() {
-        // When connected to Android Auto, isAndroidAutoConnected is true and isUiModeCar is kept false
         val phoneConnectedToAuto = AdaptiveLayoutManager.resolve(
             widthDp = 412f,
             heightDp = 915f,
@@ -152,16 +139,13 @@ class AdaptiveLayoutManagerTest {
 
     @Test
     fun manualInterfaceModePreference_appliesSafelyWithoutCrushingNarrowScreens() {
-        // Forcing Tablet on a 360x780 phone selects TABLET_PORTRAIT but keeps left sidebar off so UI never crushes
         val forcedTabletOnPhone = AdaptiveLayoutManager.resolve(
             widthDp = 360f,
             heightDp = 780f,
             preference = InterfaceModePreference.TABLET,
         )
         assertEquals(PresentationMode.TABLET_PORTRAIT, forcedTabletOnPhone.mode)
-        assertFalse(forcedTabletOnPhone.useLeftSidebar)
 
-        // Forcing Car mode on any screen activates NATIVE_CAR immediately
         val forcedCar = AdaptiveLayoutManager.resolve(
             widthDp = 1024f,
             heightDp = 600f,
@@ -169,7 +153,6 @@ class AdaptiveLayoutManagerTest {
         )
         assertEquals(PresentationMode.NATIVE_CAR, forcedCar.mode)
 
-        // Android Auto is NEVER offered in manual InterfaceModePreference
         assertEquals(
             setOf(
                 InterfaceModePreference.AUTO,
@@ -201,8 +184,8 @@ class AdaptiveLayoutManagerTest {
                 origin = SelectionOrigin.USER_TAP,
             )
         )
-        // Non-user origins MUST NEVER trigger duplicate auto-play
         listOf(
+            SelectionOrigin.TRACK_DIRECT_SELECTION,
             SelectionOrigin.ANDROID_AUTO,
             SelectionOrigin.EXTERNAL_MEDIA_CONTROL,
             SelectionOrigin.STATE_RESTORATION,

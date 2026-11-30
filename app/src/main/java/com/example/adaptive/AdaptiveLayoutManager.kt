@@ -76,8 +76,6 @@ data class AdaptiveLayoutSpec(
     val widthClass: WindowWidthClass,
     val heightClass: WindowHeightClass,
     val isLandscape: Boolean,
-    val useLeftSidebar: Boolean,
-    val useCompactRail: Boolean,
     val showTimeline: Boolean,
     val collapsedSpineWidthDp: Float,
     val albumGapDp: Float,
@@ -206,21 +204,7 @@ object AdaptiveLayoutManager {
             }
         }
 
-        // Guard rails so manual modes NEVER produce broken or cramped layouts on small windows
-        val useLeftSidebar = when (resolvedMode) {
-            PresentationMode.TABLET_LANDSCAPE -> safeW >= 620f
-            PresentationMode.TABLET_PORTRAIT -> safeW >= 720f
-            PresentationMode.PHONE_PORTRAIT -> false
-            PresentationMode.PHONE_LANDSCAPE -> safeW >= 600f
-            PresentationMode.NATIVE_CAR -> safeW >= 680f
-            PresentationMode.ANDROID_AUTO -> false
-        }
-
-        val useCompactRail = useLeftSidebar && (
-            resolvedMode == PresentationMode.PHONE_LANDSCAPE ||
-                (resolvedMode == PresentationMode.NATIVE_CAR && safeH < 520f) ||
-                safeW < 760f
-            )
+        // Unified top-navigation policy: ZERO sidebars, drawers, or app bottom navigation bars in any mode.
 
         val showTimeline = when (resolvedMode) {
             PresentationMode.TABLET_LANDSCAPE -> safeH >= 440f
@@ -250,20 +234,21 @@ object AdaptiveLayoutManager {
             PresentationMode.ANDROID_AUTO -> DesignTokens.ALBUM_GAP_DP
         }
 
+        // With permanent navigation bars removed, full screen width yields more visible lateral vinyl spines
         val maxSideSpinesEachSide = when (resolvedMode) {
             PresentationMode.PHONE_PORTRAIT -> when {
                 safeW < 380f -> 1
                 safeW < 450f -> 2
                 else -> 3
             }
-            PresentationMode.PHONE_LANDSCAPE -> if (safeW >= 780f) 4 else 3
-            PresentationMode.TABLET_PORTRAIT -> if (safeW >= 760f) 4 else 3
+            PresentationMode.PHONE_LANDSCAPE -> if (safeW >= 780f) 5 else 4
+            PresentationMode.TABLET_PORTRAIT -> if (safeW >= 760f) 5 else 4
             PresentationMode.TABLET_LANDSCAPE -> when {
-                safeW >= 1200f -> 8
-                safeW >= 960f -> 6
-                else -> 5
+                safeW >= 1200f -> 10
+                safeW >= 960f -> 8
+                else -> 6
             }
-            PresentationMode.NATIVE_CAR -> if (aspectRatio >= 2.2f) 6 else 4
+            PresentationMode.NATIVE_CAR -> if (aspectRatio >= 2.2f) 8 else 5
             PresentationMode.ANDROID_AUTO -> 0
         }
 
@@ -275,8 +260,6 @@ object AdaptiveLayoutManager {
             widthClass = widthClass,
             heightClass = heightClass,
             isLandscape = isLandscape,
-            useLeftSidebar = useLeftSidebar,
-            useCompactRail = useCompactRail,
             showTimeline = showTimeline,
             collapsedSpineWidthDp = collapsedSpineWidthDp,
             albumGapDp = albumGapDp,

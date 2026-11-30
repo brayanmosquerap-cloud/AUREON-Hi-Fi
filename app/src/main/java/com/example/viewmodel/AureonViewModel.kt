@@ -23,12 +23,14 @@ import com.example.model.OutputDeviceInfo
 import com.example.model.PlaybackState
 import com.example.model.Playlist
 import com.example.model.SelectionOrigin
-import com.example.model.SidebarPreferences
-import com.example.model.SidebarSection
 import com.example.model.SortCriteria
 import com.example.model.SortDirection
+import com.example.model.TopNavigationPreferences
 import com.example.model.Track
+import com.example.model.TrackSelectionContext
 import com.example.model.UserPreferences
+import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,6 +65,8 @@ data class SearchResults(
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
+    val genres: List<String> = emptyList(),
+    val folders: List<AudioFolder> = emptyList(),
 )
 
 @OptIn(FlowPreview::class)
@@ -76,12 +80,12 @@ class AureonViewModel(
     private val equalizer = container.equalizerController
     private val outputInspector = container.audioOutputInspector
 
-    // Independent navigation state (completely decoupled from playbackState!)
-    private val _activeSidebarSection = MutableStateFlow(SidebarSection.LIBRARY)
-    val activeSidebarSection: StateFlow<SidebarSection> = _activeSidebarSection.asStateFlow()
-
+    // Independent top navigation & search state (completely decoupled from playbackState!)
     private val _activeCategory = MutableStateFlow(LibraryCategory.ALBUMS)
     val activeCategory: StateFlow<LibraryCategory> = _activeCategory.asStateFlow()
+
+    private val _isSearchOpen = MutableStateFlow(false)
+    val isSearchOpen: StateFlow<Boolean> = _isSearchOpen.asStateFlow()
 
     private val _selectedAlbumId = MutableStateFlow<String?>(null)
     val selectedAlbumId: StateFlow<String?> = _selectedAlbumId.asStateFlow()
@@ -106,8 +110,8 @@ class AureonViewModel(
     val appearancePreferences: StateFlow<AppearancePreferences> = prefsRepo.appearancePreferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppearancePreferences.Default)
 
-    val sidebarPreferences: StateFlow<SidebarPreferences> = prefsRepo.sidebarPreferencesFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, SidebarPreferences.Default)
+    val topNavigationPreferences: StateFlow<TopNavigationPreferences> = prefsRepo.topNavigationPreferencesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TopNavigationPreferences.Default)
 
     // Playback state & isolated position state (carousel never observes playbackPositionMs)
     val playbackState: StateFlow<PlaybackState> = playback.playbackState
@@ -227,6 +231,20 @@ class AureonViewModel(
         if (q.isEmpty()) {
             SearchResults(query = "")
         } else {
+            val matchedGenres = lib.tracks
+                .asSequence()
+                .map { it.genre.trim() }
+                .filter { it.isNotBlank() && it.contains(q, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+                .take(20)
+                .toList()
+            val matchedFolders = lib.folders.filter {
+                !it.isExcluded && (
+                    it.displayName.contains(q, ignoreCase = true) ||
+                        it.path.contains(q, ignoreCase = true)
+                    )
+            }.take(20)
+
             SearchResults(
                 query = q,
                 tracks = lib.tracks.filter {
@@ -234,6 +252,7 @@ class AureonViewModel(
                         it.artist.contains(q, ignoreCase = true) ||
                         it.albumTitle.contains(q, ignoreCase = true) ||
                         it.genre.contains(q, ignoreCase = true) ||
+                        it.folderPath.contains(q, ignoreCase = true) ||
                         it.fileName.contains(q, ignoreCase = true)
                 }.take(80),
                 albums = lib.albums.filter {
@@ -247,6 +266,8 @@ class AureonViewModel(
                 playlists = lib.playlists.filter {
                     it.name.contains(q, ignoreCase = true)
                 }.take(20),
+                genres = matchedGenres,
+                folders = matchedFolders,
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SearchResults())
@@ -309,20 +330,20 @@ class AureonViewModel(
                 }
         }
 
-        // If the currently active sidebar section transitions from visible to hidden, navigate back to Library
+        // If the currently active top navigation category becomes hidden, safely return to Albums
         viewModelScope.launch {
-            var previousPrefs = sidebarPreferences.value
-            sidebarPreferences.collect { currentPrefs ->
-                val active = _activeSidebarSection.value
+            var previousPrefs = topNavigationPreferences.value
+            topNavigationPreferences.collect { currentPrefs ->
+                val active = _activeCategory.value
                 if (previousPrefs.isVisible(active) && !currentPrefs.isVisible(active)) {
-                    _activeSidebarSection.value = SidebarSection.LIBRARY
+                    _activeCategory.value = LibraryCategory.ALBUMS
                 }
                 previousPrefs = currentPrefs
             }
         }
 
-        // Synchronize centered album when Android Auto or external media controls change the playing album,
-        // without ever firing a second automatic playback request.
+        // Synchronize centered album whenever playback changes albums (Next, Previous, Natural Auto-Advance,
+        // Android Auto, steering wheel, or external media controls) WITHOUT firing a second playback request.
         viewModelScope.launch {
             playbackState
                 .map { it.playingAlbumId }
@@ -333,12 +354,22 @@ class AureonViewModel(
                     val isUserActivelyDragging = phase is AlbumSelectionPhase.Exploring ||
                         phase is AlbumSelectionPhase.Transitioning
                     if (!isUserActivelyDragging && _selectedAlbumId.value != playingAlbumId) {
-                        val origin = if (isAndroidAutoConnected.value) {
-                            SelectionOrigin.ANDROID_AUTO
-                        } else {
-                            SelectionOrigin.EXTERNAL_MEDIA_CONTROL
+                        val reportedOrigin = playback.lastTransitionOrigin.value
+                        val resolvedOrigin = when (reportedOrigin) {
+                            SelectionOrigin.TRACK_DIRECT_SELECTION,
+                            SelectionOrigin.SKIP_NEXT,
+                            SelectionOrigin.SKIP_PREVIOUS,
+                            SelectionOrigin.TRACK_AUTO_ADVANCE,
+                            SelectionOrigin.ANDROID_AUTO,
+                            SelectionOrigin.EXTERNAL_MEDIA_CONTROL,
+                            SelectionOrigin.STATE_RESTORATION -> reportedOrigin
+                            else -> if (isAndroidAutoConnected.value) {
+                                SelectionOrigin.ANDROID_AUTO
+                            } else {
+                                SelectionOrigin.EXTERNAL_MEDIA_CONTROL
+                            }
                         }
-                        syncSelectedAlbumFromExternalPlayback(playingAlbumId, origin)
+                        syncSelectedAlbumFromExternalPlayback(playingAlbumId, resolvedOrigin)
                     }
                 }
         }
@@ -425,20 +456,21 @@ class AureonViewModel(
 
     // --- Navigation & Selection (NEVER alters active playback!) ---
 
-    fun selectSidebarSection(section: SidebarSection) {
-        val previousSection = _activeSidebarSection.value
-        _activeSidebarSection.value = section
-        if (section == SidebarSection.LIBRARY &&
-            previousSection == SidebarSection.FAVORITES &&
-            _activeCategory.value == LibraryCategory.FAVORITES
-        ) {
-            _activeCategory.value = LibraryCategory.ALBUMS
-        }
+    fun selectCategory(category: LibraryCategory) {
+        _isSearchOpen.value = false
+        _activeCategory.value = category
     }
 
-    fun selectCategory(category: LibraryCategory) {
-        _activeCategory.value = category
-        _activeSidebarSection.value = SidebarSection.LIBRARY
+    fun openSearch() {
+        _isSearchOpen.value = true
+    }
+
+    fun closeSearch() {
+        _isSearchOpen.value = false
+    }
+
+    fun toggleSearch() {
+        _isSearchOpen.value = !_isSearchOpen.value
     }
 
     fun selectAlbumById(albumId: String, origin: SelectionOrigin = SelectionOrigin.STATE_RESTORATION) {
@@ -457,6 +489,7 @@ class AureonViewModel(
         if (libraryUiState.value.albums.none { it.id == albumId }) return
         _lastSelectionOrigin.value = origin
         lastAutoPlayTriggeredAlbumId = albumId
+        _albumSelectionPhase.value = AlbumSelectionPhase.Confirmed(albumId)
         _selectedAlbumId.value = albumId
     }
 
@@ -510,7 +543,8 @@ class AureonViewModel(
         playback.playTracks(
             tracks = playableTracks,
             startIndex = 0,
-            shuffle = false,
+            shuffle = null, // Preserve user's active shuffle toggle
+            origin = origin,
         )
     }
 
@@ -548,23 +582,74 @@ class AureonViewModel(
 
     // --- Explicit Playback Actions (ONLY started on explicit user request!) ---
 
-    fun playAlbum(albumId: String, shuffle: Boolean = false) {
+    fun playAlbum(albumId: String, shuffle: Boolean? = null) {
         val tracks = getTracksForAlbum(albumId)
         if (tracks.isEmpty()) return
-        playback.playTracks(tracks, startIndex = 0, shuffle = shuffle)
+        lastAutoPlayTriggeredAlbumId = albumId
+        playback.playTracks(tracks, startIndex = 0, shuffle = shuffle, origin = SelectionOrigin.USER_TAP)
     }
 
-    fun playTrackInList(tracks: List<Track>, startIndex: Int) {
-        playback.playTracks(tracks, startIndex = startIndex, shuffle = false)
+    fun playTrackInList(
+        tracks: List<Track>,
+        startIndex: Int,
+        context: TrackSelectionContext = TrackSelectionContext.GENERAL_SONGS,
+    ) {
+        val selectedTrack = tracks.getOrNull(startIndex) ?: return
+        playSelectedTrack(
+            track = selectedTrack,
+            contextTracks = tracks,
+            context = context,
+        )
     }
 
-    fun playPlaylist(playlist: Playlist, shuffle: Boolean = false) {
+    /**
+     * Single-tap unified entry point whenever the user explicitly selects a song to play from any section
+     * (General Songs, Search, Artists, Album Detail, Favorites, Playlists, or Music Folders):
+     * 1. Builds the exact playback queue preserving context (album sequence vs. playlist/favorites sequence).
+     * 2. Starts playback at the exact selected track index (never restarting from track #1).
+     * 3. Automatically navigates to Biblioteca -> Álbumes and centers/expands the owning album cover
+     *    with SelectionOrigin.TRACK_DIRECT_SELECTION so carousel centering never triggers duplicate playback.
+     */
+    fun playSelectedTrack(
+        track: Track,
+        contextTracks: List<Track>,
+        context: TrackSelectionContext,
+    ) {
+        val currentLib = libraryUiState.value
+        val plan = resolveDirectTrackPlaybackPlan(
+            selectedTrack = track,
+            contextTracks = contextTracks,
+            context = context,
+            allLibraryTracks = currentLib.tracks,
+            orderedAlbums = currentLib.albums,
+        )
+
+        // Update carousel & navigation state atomically BEFORE/WITH playback trigger.
+        // Setting TRACK_DIRECT_SELECTION + lastAutoPlayTriggeredAlbumId prevents any auto-play loop.
+        _lastSelectionOrigin.value = plan.selectionOrigin
+        plan.targetAlbumId?.let { targetAlbumId ->
+            lastAutoPlayTriggeredAlbumId = targetAlbumId
+            _albumSelectionPhase.value = AlbumSelectionPhase.Confirmed(targetAlbumId)
+            _selectedAlbumId.value = targetAlbumId
+        }
+        _isSearchOpen.value = false
+        _activeCategory.value = plan.targetCategory
+
+        playback.playTracks(
+            tracks = plan.queueTracks,
+            startIndex = plan.startIndex,
+            shuffle = null,
+            origin = plan.selectionOrigin,
+        )
+    }
+
+    fun playPlaylist(playlist: Playlist, shuffle: Boolean? = null) {
         val tracks = resolveTracksForPlaylist(playlist)
         if (tracks.isEmpty()) {
             showMessage("La playlist no contiene pistas locales disponibles")
             return
         }
-        playback.playTracks(tracks, startIndex = 0, shuffle = shuffle)
+        playback.playTracks(tracks, startIndex = 0, shuffle = shuffle, origin = SelectionOrigin.USER_TAP)
     }
 
     fun addAlbumToQueue(albumId: String) {
@@ -726,20 +811,20 @@ class AureonViewModel(
         viewModelScope.launch { prefsRepo.setInterfaceMode(mode) }
     }
 
-    fun setSidebarSectionVisible(section: SidebarSection, visible: Boolean) {
-        if (section.isAlwaysVisible) return
+    fun setTopNavCategoryVisible(category: LibraryCategory, visible: Boolean) {
+        if (category.isAlwaysVisible) return
         viewModelScope.launch {
-            prefsRepo.setSidebarSectionVisible(section, visible)
+            prefsRepo.setTopNavCategoryVisible(category, visible)
         }
-        if (!visible && _activeSidebarSection.value == section) {
-            _activeSidebarSection.value = SidebarSection.LIBRARY
+        if (!visible && _activeCategory.value == category) {
+            _activeCategory.value = LibraryCategory.ALBUMS
         }
     }
 
-    fun resetSidebarPreferences() {
+    fun resetTopNavDefaults() {
         viewModelScope.launch {
-            prefsRepo.resetSidebarDefaults()
-            showMessage("Barra lateral restaurada a valores predeterminados")
+            prefsRepo.resetTopNavDefaults()
+            showMessage("Navegación superior restaurada a valores predeterminados")
         }
     }
 
@@ -760,9 +845,9 @@ class AureonViewModel(
     fun getCacheSizeBytes(): Long = repo.getCacheSizeBytes()
 
     fun getTracksForAlbum(albumId: String): List<Track> {
-        return libraryUiState.value.tracks
-            .filter { it.albumId == albumId }
-            .sortedWith(compareBy<Track>({ it.discNumber }, { it.trackNumber }, { it.title.lowercase() }))
+        return com.example.playback.ContinuousPlaybackEngine.sortAlbumTracks(
+            libraryUiState.value.tracks.filter { it.albumId == albumId }
+        )
     }
 
     fun resolveTracksForPlaylist(playlist: Playlist): List<Track> {
@@ -784,11 +869,125 @@ class AureonViewModel(
     }
 
     companion object {
+        data class DirectTrackPlaybackPlan(
+            val selectedTrack: Track,
+            val queueTracks: List<Track>,
+            val startIndex: Int,
+            val targetAlbumId: String?,
+            val targetAlbumIndex: Int,
+            val targetCategory: LibraryCategory = LibraryCategory.ALBUMS,
+            val selectionOrigin: SelectionOrigin = SelectionOrigin.TRACK_DIRECT_SELECTION,
+        )
+
+        /**
+         * Pure deterministic planner for direct song selection across all sections:
+         * - Preserves Playlist / Favorites queue sequence when launched from PLAYLIST or FAVORITES.
+         * - Loads the owning album's canonical sorted tracks (discNumber, trackNumber, title) when launched
+         *   from GENERAL_SONGS, ALBUM_DETAIL, SEARCH, ARTIST, or FOLDER so track-to-track and album-to-album
+         *   continuity works identically to the carousel.
+         * - Always resolves exact startIndex of [selectedTrack] by unique track ID (never resets to 0).
+         * - Resolves target album in [orderedAlbums] with safe fallback for unknown/missing album metadata.
+         */
+        fun resolveDirectTrackPlaybackPlan(
+            selectedTrack: Track,
+            contextTracks: List<Track>,
+            context: TrackSelectionContext,
+            allLibraryTracks: List<Track>,
+            orderedAlbums: List<Album>,
+        ): DirectTrackPlaybackPlan {
+            val isSelectedPlayable = com.example.playback.ContinuousPlaybackEngine.isTrackPlayable(selectedTrack)
+
+            val preserveContextOrder = context == TrackSelectionContext.PLAYLIST ||
+                context == TrackSelectionContext.FAVORITES
+
+            val rawQueue: List<Track> = if (preserveContextOrder) {
+                val baseList = if (isSelectedPlayable) {
+                    contextTracks.filter { com.example.playback.ContinuousPlaybackEngine.isTrackPlayable(it) }
+                } else {
+                    contextTracks
+                }
+                if (baseList.any { it.id == selectedTrack.id }) {
+                    baseList
+                } else {
+                    listOf(selectedTrack)
+                }
+            } else {
+                val matchingAlbumTracks = allLibraryTracks.filter { it.albumId == selectedTrack.albumId }
+                val filteredAlbumTracks = if (isSelectedPlayable) {
+                    matchingAlbumTracks.filter { com.example.playback.ContinuousPlaybackEngine.isTrackPlayable(it) }
+                } else {
+                    matchingAlbumTracks
+                }
+                val combined = if (filteredAlbumTracks.any { it.id == selectedTrack.id }) {
+                    filteredAlbumTracks
+                } else {
+                    filteredAlbumTracks + selectedTrack
+                }
+                com.example.playback.ContinuousPlaybackEngine.sortAlbumTracks(combined)
+            }
+
+            val resolvedStartIndex = rawQueue.indexOfFirst { it.id == selectedTrack.id }.coerceAtLeast(0)
+
+            // Resolve owning album in orderedAlbums, with fallback for incomplete/unknown album metadata
+            val exactAlbumIdx = orderedAlbums.indexOfFirst { it.id == selectedTrack.albumId }
+            val resolvedAlbumIdx = when {
+                exactAlbumIdx >= 0 -> exactAlbumIdx
+                selectedTrack.albumTitle.isNotBlank() -> {
+                    val byTitle = orderedAlbums.indexOfFirst {
+                        it.title.equals(selectedTrack.albumTitle, ignoreCase = true)
+                    }
+                    if (byTitle >= 0) byTitle else {
+                        orderedAlbums.indexOfFirst {
+                            it.title.equals("Álbum desconocido", ignoreCase = true) ||
+                                it.id.startsWith("unknown_")
+                        }.takeIf { it >= 0 } ?: 0
+                    }
+                }
+                else -> orderedAlbums.indexOfFirst {
+                    it.title.equals("Álbum desconocido", ignoreCase = true) ||
+                        it.id.startsWith("unknown_")
+                }.takeIf { it >= 0 } ?: 0
+            }
+
+            val resolvedAlbumId = orderedAlbums.getOrNull(resolvedAlbumIdx)?.id ?: selectedTrack.albumId.takeIf { it.isNotBlank() }
+
+            return DirectTrackPlaybackPlan(
+                selectedTrack = selectedTrack,
+                queueTracks = rawQueue,
+                startIndex = resolvedStartIndex,
+                targetAlbumId = resolvedAlbumId,
+                targetAlbumIndex = resolvedAlbumIdx.coerceIn(0, (orderedAlbums.size - 1).coerceAtLeast(0)),
+            )
+        }
+
+        /**
+         * Optimizes long-distance carousel jumps so opening an album far away from the current
+         * carousel position does not scroll slowly across hundreds of covers:
+         * - When distance <= [farJumpThreshold], returns null (animate directly to target).
+         * - When distance > [farJumpThreshold], returns a nearby staging position (~1.5 slots before
+         *   the target along the travel direction) so the UI snaps near the destination and finishes
+         *   with a short, smooth 250–400ms centering & expansion animation.
+         */
+        fun computeSmartCarouselApproachStart(
+            currentPosition: Float,
+            targetPosition: Float,
+            maxIndex: Int,
+            farJumpThreshold: Float = 2.5f,
+            approachOffset: Float = 1.5f,
+        ): Float? {
+            if (maxIndex <= 0) return null
+            val clampedTarget = targetPosition.coerceIn(0f, maxIndex.toFloat())
+            val delta = clampedTarget - currentPosition
+            if (abs(delta) <= farJumpThreshold) return null
+            return (clampedTarget - sign(delta) * approachOffset).coerceIn(0f, maxIndex.toFloat())
+        }
+
         /**
          * Pure decision rule enforcing:
          * - Auto-play preference respected
          * - Continuity: selecting the currently playing album never restarts playback or resets position
          * - Deduplication: prevents duplicate engine triggers for the same transition
+         * - Origin safety: direct song selection and playback-driven sync NEVER trigger album auto-play
          */
         fun shouldAutoPlayOnConfirmedSelection(
             confirmedAlbumId: String,
@@ -811,7 +1010,7 @@ class AureonViewModel(
             favAlbumIds: Set<String>,
         ): List<Album> {
             return tracks.groupBy { it.albumId }.map { (albumId, albumTracks) ->
-                val sorted = albumTracks.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }))
+                val sorted = com.example.playback.ContinuousPlaybackEngine.sortAlbumTracks(albumTracks)
                 val first = sorted.first()
                 val year = sorted.map { it.year }.filter { it > 0 }.maxOrNull() ?: 0
                 val artwork = sorted.firstNotNullOfOrNull { it.artworkUri }

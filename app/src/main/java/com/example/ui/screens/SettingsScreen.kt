@@ -55,12 +55,12 @@ import com.example.R
 import com.example.adaptive.PresentationMode
 import com.example.model.AppearancePreferences
 import com.example.model.InterfaceModePreference
+import com.example.model.LibraryCategory
 import com.example.model.OutputDeviceInfo
-import com.example.model.SidebarSection
 import com.example.model.UserPreferences
 import com.example.ui.components.AccentColorCustomizationSection
 import com.example.ui.components.AppearanceLivePreview
-import com.example.ui.components.SidebarCustomizationSection
+import com.example.ui.components.TopNavigationCustomizationSection
 import com.example.ui.theme.AureonColors
 import com.example.ui.theme.AureonMonoFontFamily
 import com.example.ui.theme.LocalAureonColors
@@ -88,8 +88,8 @@ fun SettingsScreen(
     onSetDynamicColorsEnabled: (Boolean) -> Unit,
     onSelectPresetAccent: (Int) -> Unit,
     onApplyCustomAccent: (Int) -> Unit,
-    onSetSidebarSectionVisible: (SidebarSection, Boolean) -> Unit,
-    onResetSidebarDefaults: () -> Unit,
+    onSetTopNavCategoryVisible: (LibraryCategory, Boolean) -> Unit,
+    onResetTopNavDefaults: () -> Unit,
     onSetInterfaceMode: (InterfaceModePreference) -> Unit,
     onResetAll: () -> Unit,
     onOpenFolders: () -> Unit,
@@ -109,18 +109,13 @@ fun SettingsScreen(
     ) {
         item {
             Text(
-                text = "Configuración",
-                color = AureonColors.TextPrimary,
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-            )
-            Text(
-                text = "Personalización cromática, modo de interfaz multidispositivo, barra lateral, biblioteca local y motor Media3.",
+                text = "Personalización cromática, navegación superior, modo de interfaz multidispositivo, biblioteca local y motor Media3.",
                 color = AureonColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
 
-        // 1. APARIENCIA (Tema, Colores dinámicos, Color de acento, Vista previa en tiempo real, Barra lateral)
+        // 1. APARIENCIA (Tema, Colores dinámicos, Color de acento, Vista previa, Navegación superior)
         item {
             SettingsSectionCard(title = "Apariencia") {
                 SettingsSwitchRow(
@@ -144,10 +139,10 @@ fun SettingsScreen(
                 )
                 AppearanceLivePreview()
                 Spacer(modifier = Modifier.height(4.dp))
-                SidebarCustomizationSection(
-                    sidebarPreferences = appearance.sidebarPreferences,
-                    onToggleSectionVisibility = onSetSidebarSectionVisible,
-                    onResetDefaults = onResetSidebarDefaults,
+                TopNavigationCustomizationSection(
+                    topNavigationPreferences = appearance.topNavigationPreferences,
+                    onToggleCategoryVisibility = onSetTopNavCategoryVisible,
+                    onResetDefaults = onResetTopNavDefaults,
                 )
             }
         }

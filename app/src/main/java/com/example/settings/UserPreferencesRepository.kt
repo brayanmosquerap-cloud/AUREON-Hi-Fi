@@ -14,10 +14,10 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppearancePreferences
 import com.example.model.EqualizerPreset
 import com.example.model.InterfaceModePreference
-import com.example.model.SidebarPreferences
-import com.example.model.SidebarSection
+import com.example.model.LibraryCategory
 import com.example.model.SortCriteria
 import com.example.model.SortDirection
+import com.example.model.TopNavigationPreferences
 import com.example.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -36,7 +36,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DYNAMIC_COLORS = booleanPreferencesKey("dynamic_colors")
         val MANUAL_ACCENT_ARGB = intPreferencesKey("manual_accent_argb")
         val LAST_CUSTOM_ACCENT_ARGB = intPreferencesKey("last_custom_accent_argb")
-        val SIDEBAR_HIDDEN_SECTION_IDS = stringSetPreferencesKey("sidebar_hidden_section_ids")
+        val TOP_NAV_HIDDEN_CATEGORY_IDS = stringSetPreferencesKey("top_nav_hidden_category_ids")
         val INTERFACE_MODE = stringPreferencesKey("interface_mode_preference")
 
         val SORT_CRITERIA = stringPreferencesKey("sort_criteria")
@@ -50,10 +50,12 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     /**
-     * Obsolete keys from previously exposed visual & gesture settings.
-     * Ignored on read and selectively removed on migration without touching user data or other settings.
+     * Obsolete keys from previously exposed visual, gesture, and side-drawer settings.
+     * Legacy sidebar visibility is migrated to TOP_NAV_HIDDEN_CATEGORY_IDS before removal.
      */
     private object ObsoleteKeys {
+        val LEGACY_SIDEBAR_HIDDEN_SECTION_IDS = stringSetPreferencesKey("sidebar_hidden_section_ids")
+
         val ALL: List<Preferences.Key<*>> = listOf(
             floatPreferencesKey("ambient_glow_intensity"),
             floatPreferencesKey("cover_size_scale"),
@@ -66,7 +68,24 @@ class UserPreferencesRepository(private val context: Context) {
             booleanPreferencesKey("haptic_feedback"),
             booleanPreferencesKey("pinch_zoom"),
             booleanPreferencesKey("reduce_motion"),
+            LEGACY_SIDEBAR_HIDDEN_SECTION_IDS,
         )
+    }
+
+    private fun readTopNavigationPreferences(prefs: Preferences): TopNavigationPreferences {
+        val currentHidden = prefs[Keys.TOP_NAV_HIDDEN_CATEGORY_IDS]
+        if (currentHidden != null) {
+            return TopNavigationPreferences(
+                hiddenCategoryIds = TopNavigationPreferences.sanitizeHiddenIds(currentHidden)
+            )
+        }
+        val legacyHidden = prefs[ObsoleteKeys.LEGACY_SIDEBAR_HIDDEN_SECTION_IDS]
+        if (legacyHidden != null) {
+            return TopNavigationPreferences(
+                hiddenCategoryIds = TopNavigationPreferences.migrateFromLegacySidebarHiddenIds(legacyHidden)
+            )
+        }
+        return TopNavigationPreferences.Default
     }
 
     private fun readAppearance(prefs: Preferences): AppearancePreferences {
@@ -81,11 +100,7 @@ class UserPreferencesRepository(private val context: Context) {
             dynamicColorsEnabled = prefs[Keys.DYNAMIC_COLORS] ?: true,
             manualAccentArgb = manualAccent,
             lastCustomAccentArgb = lastCustom,
-            sidebarPreferences = SidebarPreferences(
-                hiddenSectionIds = SidebarPreferences.sanitizeHiddenIds(
-                    prefs[Keys.SIDEBAR_HIDDEN_SECTION_IDS] ?: emptySet()
-                )
-            ),
+            topNavigationPreferences = readTopNavigationPreferences(prefs),
             interfaceMode = interfaceMode,
         )
     }
@@ -126,16 +141,21 @@ class UserPreferencesRepository(private val context: Context) {
         .map { readAppearance(it) }
         .distinctUntilChanged()
 
-    val sidebarPreferencesFlow: Flow<SidebarPreferences> = appearancePreferencesFlow
-        .map { it.sidebarPreferences }
+    val topNavigationPreferencesFlow: Flow<TopNavigationPreferences> = appearancePreferencesFlow
+        .map { it.topNavigationPreferences }
         .distinctUntilChanged()
 
     /**
-     * Selectively removes obsolete visual & gesture keys while preserving audio settings,
-     * dynamic/manual accent colors, sidebar preferences, and all user data.
+     * Migrates any legacy sidebar visibility preferences into TOP_NAV_HIDDEN_CATEGORY_IDS,
+     * then removes obsolete visual, gesture, and sidebar keys without touching other preferences.
      */
     suspend fun cleanupObsoletePreferences() {
         context.aureonDataStore.edit { prefs ->
+            val legacySidebarHidden = prefs[ObsoleteKeys.LEGACY_SIDEBAR_HIDDEN_SECTION_IDS]
+            if (legacySidebarHidden != null && !prefs.contains(Keys.TOP_NAV_HIDDEN_CATEGORY_IDS)) {
+                prefs[Keys.TOP_NAV_HIDDEN_CATEGORY_IDS] =
+                    TopNavigationPreferences.migrateFromLegacySidebarHiddenIds(legacySidebarHidden)
+            }
             ObsoleteKeys.ALL.forEach { key ->
                 if (prefs.contains(key)) {
                     prefs.remove(key)
@@ -152,8 +172,8 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.DYNAMIC_COLORS] = next.appearance.dynamicColorsEnabled
             prefs[Keys.MANUAL_ACCENT_ARGB] = next.appearance.manualAccentArgb or 0xFF000000.toInt()
             prefs[Keys.LAST_CUSTOM_ACCENT_ARGB] = next.appearance.lastCustomAccentArgb or 0xFF000000.toInt()
-            prefs[Keys.SIDEBAR_HIDDEN_SECTION_IDS] = SidebarPreferences.sanitizeHiddenIds(
-                next.appearance.sidebarPreferences.hiddenSectionIds
+            prefs[Keys.TOP_NAV_HIDDEN_CATEGORY_IDS] = TopNavigationPreferences.sanitizeHiddenIds(
+                next.appearance.topNavigationPreferences.hiddenCategoryIds
             )
             prefs[Keys.INTERFACE_MODE] = next.appearance.interfaceMode.name
             prefs[Keys.SORT_CRITERIA] = next.sortCriteria.name
@@ -194,22 +214,20 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setSidebarSectionVisible(section: SidebarSection, visible: Boolean) {
-        if (section.isAlwaysVisible) return
+    suspend fun setTopNavCategoryVisible(category: LibraryCategory, visible: Boolean) {
+        if (category.isAlwaysVisible) return
         context.aureonDataStore.edit { prefs ->
-            val current = SidebarPreferences(
-                hiddenSectionIds = SidebarPreferences.sanitizeHiddenIds(
-                    prefs[Keys.SIDEBAR_HIDDEN_SECTION_IDS] ?: emptySet()
-                )
-            )
-            val updated = current.withVisibility(section, visible)
-            prefs[Keys.SIDEBAR_HIDDEN_SECTION_IDS] = updated.hiddenSectionIds
+            val current = readTopNavigationPreferences(prefs)
+            val updated = current.withVisibility(category, visible)
+            prefs[Keys.TOP_NAV_HIDDEN_CATEGORY_IDS] = updated.hiddenCategoryIds
+            prefs.remove(ObsoleteKeys.LEGACY_SIDEBAR_HIDDEN_SECTION_IDS)
         }
     }
 
-    suspend fun resetSidebarDefaults() {
+    suspend fun resetTopNavDefaults() {
         context.aureonDataStore.edit { prefs ->
-            prefs.remove(Keys.SIDEBAR_HIDDEN_SECTION_IDS)
+            prefs[Keys.TOP_NAV_HIDDEN_CATEGORY_IDS] = emptySet()
+            prefs.remove(ObsoleteKeys.LEGACY_SIDEBAR_HIDDEN_SECTION_IDS)
         }
     }
 

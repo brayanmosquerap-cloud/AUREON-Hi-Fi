@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import com.example.model.AudioMetadata
 import com.example.model.PlaybackState
 import com.example.model.RepeatMode
+import com.example.model.SelectionOrigin
 import com.example.model.Track
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -35,11 +36,19 @@ class PlaybackController(
     private val context: Context,
     private val onQueuePersisted: (List<String>) -> Unit = {},
 ) {
+    private data class PendingPlayRequest(
+        val tracks: List<Track>,
+        val startIndex: Int,
+        val shuffle: Boolean?,
+        val origin: SelectionOrigin,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var positionPollingJob: Job? = null
+    private var pendingPlayRequest: PendingPlayRequest? = null
 
     private var trackLookupById: Map<String, Track> = emptyMap()
 
@@ -51,6 +60,7 @@ class PlaybackController(
     val playbackPositionMs: StateFlow<Long> = _playbackPositionMs.asStateFlow()
 
     val isAndroidAutoConnected: StateFlow<Boolean> = PlaybackEngineBridge.isAndroidAutoConnected
+    val lastTransitionOrigin: StateFlow<SelectionOrigin> = PlaybackEngineBridge.lastTransitionOrigin
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -79,18 +89,14 @@ class PlaybackController(
             syncFromController()
         }
 
+        override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+            syncFromController()
+        }
+
         override fun onPlayerError(error: PlaybackException) {
-            val readableMessage = when (error.errorCode) {
-                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
-                    "El archivo de audio ya no se encuentra disponible en el dispositivo."
-                PlaybackException.ERROR_CODE_DECODING_FAILED,
-                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ->
-                    "Formato de audio no compatible o archivo dañado."
-                else ->
-                    "No se pudo reproducir la pista (${error.localizedMessage ?: "error de reproducción"})."
-            }
-            _playbackState.update { it.copy(isPlaying = false, isBuffering = false, playbackError = readableMessage) }
+            // AureonContinuousPlayer handles bounded auto-skipping for missing/corrupted files;
+            // only reflect terminal error messages from PlaybackEngineBridge here.
+            syncFromController()
         }
     }
 
@@ -110,6 +116,13 @@ class PlaybackController(
                 }
             }
         }
+        scope.launch {
+            PlaybackEngineBridge.serviceErrorMessage.collect { msg ->
+                if (msg != null) {
+                    _playbackState.update { it.copy(isPlaying = false, isBuffering = false, playbackError = msg) }
+                }
+            }
+        }
     }
 
     fun connect() {
@@ -123,8 +136,19 @@ class PlaybackController(
                     val controller = future.get()
                     mediaController = controller
                     controller.addListener(playerListener)
-                    syncFromController()
-                    if (controller.isPlaying) startPositionPolling()
+                    val pending = pendingPlayRequest
+                    pendingPlayRequest = null
+                    if (pending != null) {
+                        playTracks(
+                            tracks = pending.tracks,
+                            startIndex = pending.startIndex,
+                            shuffle = pending.shuffle,
+                            origin = pending.origin,
+                        )
+                    } else {
+                        syncFromController()
+                        if (controller.isPlaying) startPositionPolling()
+                    }
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -136,12 +160,18 @@ class PlaybackController(
         syncFromController()
     }
 
+    /**
+     * Loads the full track list into Media3/ExoPlayer.
+     * - [shuffle] == null preserves the user's current shuffle toggle (e.g. album carousel selection).
+     * - [shuffle] == true/false explicitly enables or disables shuffle before loading items.
+     */
     fun playTracks(
         tracks: List<Track>,
         startIndex: Int = 0,
-        shuffle: Boolean = false,
+        shuffle: Boolean? = null,
+        origin: SelectionOrigin = SelectionOrigin.USER_TAP,
     ) {
-        val playable = tracks.filter { !it.isDemo && it.contentUri.isNotBlank() }
+        val playable = tracks.filter { ContinuousPlaybackEngine.isTrackPlayable(it) }
         if (playable.isEmpty()) {
             _playbackState.update {
                 it.copy(
@@ -153,26 +183,28 @@ class PlaybackController(
 
         val controller = mediaController
         if (controller == null) {
+            pendingPlayRequest = PendingPlayRequest(playable, startIndex, shuffle, origin)
             connect()
-            _playbackState.update {
-                it.copy(playbackError = "Conectando con el motor de audio Media3… Intenta de nuevo en un instante.")
-            }
             return
         }
 
-        val ordered = if (shuffle) playable.shuffled() else playable
-        val targetIdx = startIndex.coerceIn(0, ordered.lastIndex)
+        val targetIdx = startIndex.coerceIn(0, playable.lastIndex)
 
         // Register in lookup immediately
-        trackLookupById = trackLookupById + ordered.associateBy { it.id }
+        trackLookupById = trackLookupById + playable.associateBy { it.id }
 
-        val mediaItems = ordered.map { it.toMediaItem() }
-        controller.shuffleModeEnabled = shuffle
+        if (shuffle != null && controller.shuffleModeEnabled != shuffle) {
+            controller.shuffleModeEnabled = shuffle
+        }
+
+        val mediaItems = playable.map { it.toMediaItem() }
+        PlaybackEngineBridge.markPendingLocalOrigin(origin)
+        PlaybackEngineBridge.updateServiceError(null)
         controller.setMediaItems(mediaItems, targetIdx, 0L)
         controller.prepare()
         controller.play()
 
-        onQueuePersisted(ordered.map { it.id })
+        onQueuePersisted(playable.map { it.id })
         _playbackState.update { it.copy(playbackError = null) }
         syncFromController()
     }
@@ -194,22 +226,40 @@ class PlaybackController(
         controller.seekTo(clamped)
     }
 
+    /**
+     * Advances to the next track inside the current album, or seamlessly to the first track
+     * of the next album in the user's sorted library order via AureonContinuousPlayer.
+     */
     fun skipNext() {
         val controller = mediaController ?: return
-        if (controller.hasNextMediaItem()) {
-            controller.seekToNextMediaItem()
+        if (controller.mediaItemCount == 0) return
+        PlaybackEngineBridge.markPendingLocalOrigin(SelectionOrigin.SKIP_NEXT)
+        when {
+            controller.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) -> {
+                controller.seekToNextMediaItem()
+            }
+            controller.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT) -> {
+                controller.seekToNext()
+            }
         }
     }
 
+    /**
+     * Retreats immediately to the previous track inside the current album (or shuffle history),
+     * or seamlessly to the last track of the previous album in the user's sorted library order.
+     * Never traps the user by merely restarting the current track.
+     */
     fun skipPrevious() {
         val controller = mediaController ?: return
-        if (controller.currentPosition > 3500L) {
-            controller.seekTo(0L)
-            _playbackPositionMs.value = 0L
-        } else if (controller.hasPreviousMediaItem()) {
-            controller.seekToPreviousMediaItem()
-        } else {
-            controller.seekTo(0L)
+        if (controller.mediaItemCount == 0) return
+        PlaybackEngineBridge.markPendingLocalOrigin(SelectionOrigin.SKIP_PREVIOUS)
+        when {
+            controller.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) -> {
+                controller.seekToPreviousMediaItem()
+            }
+            controller.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS) -> {
+                controller.seekToPrevious()
+            }
         }
     }
 
@@ -231,7 +281,7 @@ class PlaybackController(
 
     fun addToQueue(tracks: List<Track>) {
         val controller = mediaController ?: return
-        val playable = tracks.filter { !it.isDemo && it.contentUri.isNotBlank() }
+        val playable = tracks.filter { ContinuousPlaybackEngine.isTrackPlayable(it) }
         if (playable.isEmpty()) return
         trackLookupById = trackLookupById + playable.associateBy { it.id }
         controller.addMediaItems(playable.map { it.toMediaItem() })
@@ -244,7 +294,7 @@ class PlaybackController(
 
     fun playNext(track: Track) {
         val controller = mediaController ?: return
-        if (track.isDemo || track.contentUri.isBlank()) return
+        if (!ContinuousPlaybackEngine.isTrackPlayable(track)) return
         trackLookupById = trackLookupById + (track.id to track)
         val insertIndex = if (controller.mediaItemCount == 0) 0 else (controller.currentMediaItemIndex + 1)
         controller.addMediaItem(insertIndex, track.toMediaItem())
@@ -296,15 +346,17 @@ class PlaybackController(
     fun restoreSavedQueueIfIdle(tracks: List<Track>) {
         val controller = mediaController ?: return
         if (controller.mediaItemCount > 0 || tracks.isEmpty()) return
-        val playable = tracks.filter { !it.isDemo && it.contentUri.isNotBlank() }
+        val playable = tracks.filter { ContinuousPlaybackEngine.isTrackPlayable(it) }
         if (playable.isEmpty()) return
         trackLookupById = trackLookupById + playable.associateBy { it.id }
+        PlaybackEngineBridge.markPendingLocalOrigin(SelectionOrigin.STATE_RESTORATION)
         controller.setMediaItems(playable.map { it.toMediaItem() }, 0, 0L)
         controller.prepare()
         syncFromController()
     }
 
     fun clearError() {
+        PlaybackEngineBridge.updateServiceError(null)
         _playbackState.update { it.copy(playbackError = null) }
     }
 

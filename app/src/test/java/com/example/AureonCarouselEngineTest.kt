@@ -181,4 +181,130 @@ class AureonCarouselEngineTest {
         )
         assertEquals(false, shouldPlay)
     }
+
+    @Test
+    fun `3D cover flow opens only the active playing album flat at center while tilting lateral albums`() {
+        val viewportWidth = 1280f
+        val stageHeight = 400f
+        val coverSize = 360f
+        val activeIndex = 4
+        val visibleRange = CarouselEngine.computeCoverFlowVisibleRange(
+            carouselPosition = activeIndex.toFloat(),
+            albumCount = 12,
+            viewportWidthPx = viewportWidth,
+            coverSizePx = coverSize,
+        )
+        val metrics = CarouselEngine.computeCoverFlowMetrics(
+            carouselPosition = activeIndex.toFloat(),
+            albumCount = 12,
+            viewportWidthPx = viewportWidth,
+            stageHeightPx = stageHeight,
+            coverSizePx = coverSize,
+            visibleRange = visibleRange,
+            activeOpenIndex = activeIndex,
+        )
+
+        val centerMetric = metrics.first { it.index == activeIndex }
+        assertEquals(viewportWidth / 2f, centerMetric.centerXPx, 0.5f)
+        assertEquals(0f, centerMetric.rotationYDegrees, 0.01f)
+        assertEquals(1f, centerMetric.openFactor, 0.01f)
+        assertEquals(1f, centerMetric.scale, 0.01f)
+
+        // Strictly one album is open; all left albums tilt +68° and all right albums tilt -68°
+        val openCount = metrics.count { it.openFactor > 0.5f }
+        assertEquals(1, openCount)
+
+        val leftNeighbor = metrics.first { it.index == activeIndex - 1 }
+        assertEquals(CarouselEngine.DEFAULT_SIDE_TILT_DEGREES, leftNeighbor.rotationYDegrees, 0.01f)
+        assertEquals(0f, leftNeighbor.openFactor, 0.01f)
+        assertTrue(leftNeighbor.scale < 1f)
+        assertTrue(centerMetric.zIndex > leftNeighbor.zIndex)
+
+        val farLeft = metrics.first { it.index == activeIndex - 2 }
+        assertTrue("Closer left sleeve must stack in front of outer left sleeve", leftNeighbor.zIndex > farLeft.zIndex)
+
+        val rightNeighbor = metrics.first { it.index == activeIndex + 1 }
+        assertEquals(-CarouselEngine.DEFAULT_SIDE_TILT_DEGREES, rightNeighbor.rotationYDegrees, 0.01f)
+        assertEquals(0f, rightNeighbor.openFactor, 0.01f)
+        assertTrue(centerMetric.zIndex > rightNeighbor.zIndex)
+
+        val farRight = metrics.first { it.index == activeIndex + 2 }
+        assertTrue("Closer right sleeve must stack in front of outer right sleeve", rightNeighbor.zIndex > farRight.zIndex)
+    }
+
+    @Test
+    fun `non-playing album never stays open even when centered while another album is playing`() {
+        val visibleRange = 0..8
+        val metrics = CarouselEngine.computeCoverFlowMetrics(
+            carouselPosition = 6.0f, // user scrolled to album 6
+            albumCount = 10,
+            viewportWidthPx = 1080f,
+            stageHeightPx = 420f,
+            coverSizePx = 320f,
+            visibleRange = visibleRange,
+            activeOpenIndex = 2, // album 2 is still the playing album
+            isUserDragging = false,
+        )
+
+        val centeredInactive = metrics.first { it.index == 6 }
+        assertEquals(0f, centeredInactive.openFactor, 0.001f)
+        assertTrue(
+            "Inactive centered album must remain tilted in 3D perspective when resting",
+            abs(centeredInactive.rotationYDegrees) >= 60f,
+        )
+        assertTrue("No album should be fully open when playing album is off-center", metrics.none { it.openFactor > 0.1f })
+    }
+
+    @Test
+    fun `3D cover flow transition closes previous album while opening new active album without dual open state`() {
+        val visibleRange = 0..8
+        // Midpoint of transition from album 4 -> album 5 (position = 4.5, transitionProgress = 0.5)
+        val metrics = CarouselEngine.computeCoverFlowMetrics(
+            carouselPosition = 4.5f,
+            albumCount = 10,
+            viewportWidthPx = 1280f,
+            stageHeightPx = 420f,
+            coverSizePx = 360f,
+            visibleRange = visibleRange,
+            activeOpenIndex = 5,
+            openWeightProvider = { idx ->
+                when (idx) {
+                    5 -> 0.5f
+                    4 -> 0.5f
+                    else -> 0f
+                }
+            },
+            isUserDragging = false,
+        )
+
+        assertTrue("Two albums must never be fully open simultaneously", metrics.count { it.openFactor >= 0.8f } == 0)
+        val oldAlbum = metrics.first { it.index == 4 }
+        val newAlbum = metrics.first { it.index == 5 }
+        assertTrue("Closing album tilts left (+Y)", oldAlbum.rotationYDegrees > 0f)
+        assertTrue("Opening album enters from right (-Y)", newAlbum.rotationYDegrees < 0f)
+    }
+
+    @Test
+    fun `3D cover flow virtualization bounds rendered items for 5000 albums across portrait and landscape`() {
+        val portraitRange = CarouselEngine.computeCoverFlowVisibleRange(
+            carouselPosition = 2500f,
+            albumCount = 5000,
+            viewportWidthPx = 1080f,
+            coverSizePx = 660f,
+        )
+        val portraitCount = portraitRange.last - portraitRange.first + 1
+        assertTrue("Portrait visible count should stay compact, got $portraitCount", portraitCount in 5..19)
+        assertTrue(2500 in portraitRange)
+
+        val landscapeRange = CarouselEngine.computeCoverFlowVisibleRange(
+            carouselPosition = 2500f,
+            albumCount = 5000,
+            viewportWidthPx = 2560f,
+            coverSizePx = 720f,
+        )
+        val landscapeCount = landscapeRange.last - landscapeRange.first + 1
+        assertTrue("Landscape visible count should stay bounded, got $landscapeCount", landscapeCount in 7..19)
+        assertTrue(2500 in landscapeRange)
+    }
 }
+

@@ -18,7 +18,9 @@ import androidx.media3.session.SessionError
 import com.example.AureonApplication
 import com.example.MainActivity
 import com.example.model.AudioMetadata
+import com.example.model.SelectionOrigin
 import com.example.repository.MusicLibraryRepository
+import com.example.settings.UserPreferencesRepository
 import com.example.utilities.Formatters
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
@@ -31,13 +33,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * In-process bridge exposing genuine ExoPlayer audioSessionId, decoded stream Format,
- * and live Android Auto MediaLibrarySession connection status to the local UI.
+ * live Android Auto connection status, playback transition origins, and service-level playback errors.
  */
 object PlaybackEngineBridge {
     private val _audioSessionId = MutableStateFlow(0)
@@ -48,6 +54,14 @@ object PlaybackEngineBridge {
 
     private val _isAndroidAutoConnected = MutableStateFlow(false)
     val isAndroidAutoConnected: StateFlow<Boolean> = _isAndroidAutoConnected.asStateFlow()
+
+    private val _lastTransitionOrigin = MutableStateFlow(SelectionOrigin.STATE_RESTORATION)
+    val lastTransitionOrigin: StateFlow<SelectionOrigin> = _lastTransitionOrigin.asStateFlow()
+
+    private val _serviceErrorMessage = MutableStateFlow<String?>(null)
+    val serviceErrorMessage: StateFlow<String?> = _serviceErrorMessage.asStateFlow()
+
+    private val pendingLocalOrigin = AtomicReference<SelectionOrigin?>(null)
 
     internal fun updateAudioSessionId(sessionId: Int) {
         if (sessionId > 0) _audioSessionId.value = sessionId
@@ -60,6 +74,28 @@ object PlaybackEngineBridge {
     internal fun updateAndroidAutoConnected(connected: Boolean) {
         _isAndroidAutoConnected.value = connected
     }
+
+    internal fun markPendingLocalOrigin(origin: SelectionOrigin) {
+        pendingLocalOrigin.set(origin)
+    }
+
+    internal fun consumePendingLocalOriginOrExternal(): SelectionOrigin {
+        val pending = pendingLocalOrigin.getAndSet(null)
+        if (pending != null) return pending
+        return if (_isAndroidAutoConnected.value) {
+            SelectionOrigin.ANDROID_AUTO
+        } else {
+            SelectionOrigin.EXTERNAL_MEDIA_CONTROL
+        }
+    }
+
+    internal fun recordTransitionOrigin(origin: SelectionOrigin) {
+        _lastTransitionOrigin.value = origin
+    }
+
+    internal fun updateServiceError(message: String?) {
+        _serviceErrorMessage.value = message
+    }
 }
 
 /**
@@ -67,11 +103,14 @@ object PlaybackEngineBridge {
  * - Local phone, tablet, and native Android car UI via MediaController
  * - Official Android Auto (USB & Wireless) browse, voice search, steering wheel controls,
  *   and background playback resumption even when MainActivity is closed or screen is off.
+ * - Centralized continuous track & album navigation via AureonContinuousPlayer.
  */
 class AureonPlaybackService : MediaLibraryService() {
 
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var player: ExoPlayer? = null
+    private var continuousPlayer: AureonContinuousPlayer? = null
+    private val continuousEngine = ContinuousPlaybackEngine()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val connectedAutoPackages = Collections.synchronizedSet(mutableSetOf<String>())
@@ -82,6 +121,9 @@ class AureonPlaybackService : MediaLibraryService() {
 
     private val libraryRepository: MusicLibraryRepository
         get() = (application as AureonApplication).container.libraryRepository
+
+    private val preferencesRepository: UserPreferencesRepository
+        get() = (application as AureonApplication).container.preferencesRepository
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -111,6 +153,20 @@ class AureonPlaybackService : MediaLibraryService() {
             }
         })
 
+        val wrappedPlayer = AureonContinuousPlayer(
+            exoPlayer = exoPlayer,
+            engine = continuousEngine,
+            resolveTrackById = { id -> latestSnapshot.tracksById[id] },
+            onQueueChanged = { ids ->
+                serviceScope.launch {
+                    runCatching { libraryRepository.savePlaybackQueue(ids) }
+                }
+            },
+            onErrorMessage = { msg ->
+                PlaybackEngineBridge.updateServiceError(msg)
+            },
+        )
+
         val sessionActivityIntent = PendingIntent.getActivity(
             this,
             0,
@@ -120,10 +176,11 @@ class AureonPlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        mediaLibrarySession = MediaLibrarySession.Builder(this, exoPlayer, AureonLibrarySessionCallback())
+        mediaLibrarySession = MediaLibrarySession.Builder(this, wrappedPlayer, AureonLibrarySessionCallback())
             .setSessionActivity(sessionActivityIntent)
             .build()
         player = exoPlayer
+        continuousPlayer = wrappedPlayer
 
         observeLocalLibraryForCarBrowse()
     }
@@ -143,28 +200,42 @@ class AureonPlaybackService : MediaLibraryService() {
         connectedAutoPackages.clear()
         PlaybackEngineBridge.updateAndroidAutoConnected(false)
         mediaLibrarySession?.run {
-            player.release()
+            player?.release()
             release()
             mediaLibrarySession = null
         }
+        continuousPlayer = null
         player = null
         super.onDestroy()
     }
 
     private fun observeLocalLibraryForCarBrowse() {
         serviceScope.launch {
+            val sortPrefsFlow = preferencesRepository.preferencesFlow
+                .map { it.sortCriteria to it.sortDirection }
+                .distinctUntilChanged()
+
             combine(
                 libraryRepository.tracksFlow,
                 libraryRepository.playlistsFlow,
                 libraryRepository.favoriteAlbumIds,
-            ) { tracks, playlists, favAlbumIds ->
+                sortPrefsFlow,
+            ) { tracks, playlists, favAlbumIds, (sortCriteria, sortDirection) ->
                 AureonMediaLibraryTree.LibrarySnapshot.fromRaw(
                     tracks = tracks,
                     playlists = playlists,
                     favoriteAlbumIds = favAlbumIds,
+                    sortCriteria = sortCriteria,
+                    sortDirection = sortDirection,
                 )
             }.collect { snapshot ->
                 latestSnapshot = snapshot
+                withContext(Dispatchers.Main.immediate) {
+                    continuousPlayer?.updateLibraryOrder(
+                        orderedAlbums = snapshot.albums,
+                        playableTracks = snapshot.playableTracks,
+                    )
+                }
                 val session = mediaLibrarySession ?: return@collect
                 session.notifyChildrenChanged(AureonMediaLibraryTree.ROOT_ID, 5, null)
                 session.notifyChildrenChanged(AureonMediaLibraryTree.ALBUMS_ID, snapshot.albums.size, null)
@@ -183,8 +254,18 @@ class AureonPlaybackService : MediaLibraryService() {
         val tracks = runCatching { libraryRepository.tracksFlow.first() }.getOrDefault(emptyList())
         val playlists = runCatching { libraryRepository.playlistsFlow.first() }.getOrDefault(emptyList())
         val favAlbums = runCatching { libraryRepository.favoriteAlbumIds.first() }.getOrDefault(emptySet())
-        return AureonMediaLibraryTree.LibrarySnapshot.fromRaw(tracks, playlists, favAlbums).also {
-            latestSnapshot = it
+        val prefs = runCatching { preferencesRepository.preferencesFlow.first() }.getOrNull()
+        return AureonMediaLibraryTree.LibrarySnapshot.fromRaw(
+            tracks = tracks,
+            playlists = playlists,
+            favoriteAlbumIds = favAlbums,
+            sortCriteria = prefs?.sortCriteria ?: com.example.model.SortCriteria.YEAR,
+            sortDirection = prefs?.sortDirection ?: com.example.model.SortDirection.ASCENDING,
+        ).also { snapshot ->
+            latestSnapshot = snapshot
+            withContext(Dispatchers.Main.immediate) {
+                continuousPlayer?.updateLibraryOrder(snapshot.albums, snapshot.playableTracks)
+            }
         }
     }
 

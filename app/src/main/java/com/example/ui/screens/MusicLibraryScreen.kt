@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +71,7 @@ import com.example.model.LibraryStatus
 import com.example.model.Playlist
 import com.example.model.SelectionOrigin
 import com.example.model.Track
+import com.example.model.TrackSelectionContext
 import com.example.model.UserPreferences
 import com.example.ui.components.AccordionAlbumCarousel
 import com.example.ui.components.AlbumTimeline
@@ -75,6 +80,7 @@ import com.example.ui.components.TrackRowItem
 import com.example.ui.theme.AureonColors
 import com.example.ui.theme.LocalAureonColors
 import com.example.utilities.Formatters
+import com.example.viewmodel.AureonViewModel
 import com.example.viewmodel.LibraryUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -110,7 +116,7 @@ fun MusicLibraryScreen(
     onAddAlbumToQueue: (Album) -> Unit,
     onAddAlbumToPlaylist: (Album) -> Unit,
     onShowAlbumInfo: (Album) -> Unit,
-    onPlayTrackInList: (List<Track>, Int) -> Unit,
+    onPlayTrackInList: (List<Track>, Int, TrackSelectionContext) -> Unit,
     onToggleFavoriteTrack: (Track) -> Unit,
     onPlayTrackNext: (Track) -> Unit,
     onAddTrackToQueue: (Track) -> Unit,
@@ -133,19 +139,33 @@ fun MusicLibraryScreen(
     val spec = LocalAdaptiveLayoutSpec.current
     var timelineSnapJob by remember { mutableStateOf<Job?>(null) }
 
-    // Synchronize carouselPosition when album order changes or when Android Auto / external controls
-    // switch albums — preserving the selected album by ID WITHOUT triggering auto-play loops.
+    // Synchronize carouselPosition when album order changes, when a song is directly selected,
+    // or when playback switches albums (Next, Previous, Natural Auto-Advance, Android Auto, external controls)
+    // WITHOUT triggering duplicate auto-play loops.
     val orderSignature = libraryState.albums.map { it.id }
-    LaunchedEffect(orderSignature, libraryState.selectedAlbumIndex) {
+    LaunchedEffect(orderSignature, libraryState.selectedAlbumIndex, lastSelectionOrigin) {
         if (libraryState.albums.isNotEmpty()) {
-            val target = libraryState.selectedAlbumIndex.coerceIn(0, libraryState.albums.lastIndex).toFloat()
+            val maxIdx = libraryState.albums.lastIndex
+            val target = libraryState.selectedAlbumIndex.coerceIn(0, maxIdx).toFloat()
             if (kotlin.math.abs(carouselPosition.value - target) > 0.01f) {
-                val isExternalSync = lastSelectionOrigin == SelectionOrigin.ANDROID_AUTO ||
+                val shouldAnimateCentering = lastSelectionOrigin == SelectionOrigin.TRACK_DIRECT_SELECTION ||
+                    lastSelectionOrigin == SelectionOrigin.SKIP_NEXT ||
+                    lastSelectionOrigin == SelectionOrigin.SKIP_PREVIOUS ||
+                    lastSelectionOrigin == SelectionOrigin.TRACK_AUTO_ADVANCE ||
+                    lastSelectionOrigin == SelectionOrigin.ANDROID_AUTO ||
                     lastSelectionOrigin == SelectionOrigin.EXTERNAL_MEDIA_CONTROL
-                if (isExternalSync && !spec.isSystemReduceMotion) {
+                if (shouldAnimateCentering && !spec.isSystemReduceMotion) {
+                    val approachStart = AureonViewModel.computeSmartCarouselApproachStart(
+                        currentPosition = carouselPosition.value,
+                        targetPosition = target,
+                        maxIndex = maxIdx,
+                    )
+                    if (approachStart != null) {
+                        carouselPosition.snapTo(approachStart)
+                    }
                     carouselPosition.animateTo(
                         targetValue = target,
-                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
                     )
                 } else {
                     carouselPosition.snapTo(target)
@@ -268,159 +288,188 @@ fun MusicLibraryScreen(
                     }
                 }
 
-                when (activeCategory) {
-                    LibraryCategory.ALBUMS -> {
-                        // Hero center area: AccordionAlbumCarousel + adaptive AlbumTimeline
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            verticalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            AccordionAlbumCarousel(
-                                albums = libraryState.albums,
-                                carouselPosition = carouselPosition,
-                                playingAlbumId = playingAlbumId,
-                                isPlaybackActive = isPlaying,
-                                currentTrackTitle = currentTrackTitle,
-                                onExplorationStarted = {
-                                    timelineSnapJob?.cancel()
-                                    timelineSnapJob = null
-                                    onExplorationStarted()
-                                },
-                                onTransitionStarted = { id ->
-                                    timelineSnapJob?.cancel()
-                                    timelineSnapJob = null
-                                    onTransitionStarted(id)
-                                },
-                                onAlbumSelectionConfirmed = onAlbumSelectionConfirmed,
-                                onOpenAlbumDetail = onOpenAlbumDetail,
-                                onPlayAlbum = onPlayAlbum,
-                                onShuffleAlbum = onShuffleAlbum,
-                                onToggleFavoriteAlbum = onToggleFavoriteAlbum,
-                                onAddAlbumToQueue = onAddAlbumToQueue,
-                                onAddAlbumToPlaylist = onAddAlbumToPlaylist,
-                                onShowAlbumInfo = onShowAlbumInfo,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                            )
-
-                            if (spec.showTimeline) {
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                AlbumTimeline(
+                AnimatedContent(
+                    targetState = activeCategory,
+                    transitionSpec = {
+                        if (spec.isSystemReduceMotion) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            fadeIn(tween(durationMillis = 240, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                        }
+                    },
+                    label = "library_category_transition",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) { category ->
+                    when (category) {
+                        LibraryCategory.ALBUMS -> {
+                            // Hero center area: AccordionAlbumCarousel + adaptive AlbumTimeline
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                AccordionAlbumCarousel(
                                     albums = libraryState.albums,
-                                    carouselPosition = carouselPosition.value,
+                                    carouselPosition = carouselPosition,
                                     playingAlbumId = playingAlbumId,
-                                    sortCriteria = preferences.sortCriteria,
-                                    onScrubPosition = { newPos ->
+                                    isPlaybackActive = isPlaying,
+                                    currentTrackTitle = currentTrackTitle,
+                                    selectedAlbumId = libraryState.selectedAlbumId,
+                                    autoPlayOnAlbumSelect = preferences.autoPlayOnAlbumSelect,
+                                    onExplorationStarted = {
                                         timelineSnapJob?.cancel()
                                         timelineSnapJob = null
                                         onExplorationStarted()
-                                        scope.launch {
-                                            carouselPosition.snapTo(
-                                                newPos.coerceIn(0f, (libraryState.albums.size - 1).coerceAtLeast(0).toFloat())
-                                            )
-                                        }
                                     },
-                                    onScrubFinished = { targetIdx ->
-                                        val clamped = targetIdx.coerceIn(0, libraryState.albums.lastIndex)
-                                        val targetAlbum = libraryState.albums.getOrNull(clamped) ?: return@AlbumTimeline
+                                    onTransitionStarted = { id ->
                                         timelineSnapJob?.cancel()
-                                        onTransitionStarted(targetAlbum.id)
-                                        timelineSnapJob = scope.launch {
-                                            val result = carouselPosition.animateTo(
-                                                targetValue = clamped.toFloat(),
-                                                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                            )
-                                            if (result.endReason == AnimationEndReason.Finished) {
-                                                onAlbumSelectionConfirmed(targetAlbum.id)
-                                            }
-                                        }
+                                        timelineSnapJob = null
+                                        onTransitionStarted(id)
                                     },
-                                    modifier = Modifier.padding(bottom = 8.dp),
+                                    onAlbumSelectionConfirmed = onAlbumSelectionConfirmed,
+                                    onOpenAlbumDetail = onOpenAlbumDetail,
+                                    onPlayAlbum = onPlayAlbum,
+                                    onShuffleAlbum = onShuffleAlbum,
+                                    onToggleFavoriteAlbum = onToggleFavoriteAlbum,
+                                    onAddAlbumToQueue = onAddAlbumToQueue,
+                                    onAddAlbumToPlaylist = onAddAlbumToPlaylist,
+                                    onShowAlbumInfo = onShowAlbumInfo,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
                                 )
+
+                                if (spec.showTimeline) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    AlbumTimeline(
+                                        albums = libraryState.albums,
+                                        carouselPosition = carouselPosition.value,
+                                        playingAlbumId = playingAlbumId,
+                                        sortCriteria = preferences.sortCriteria,
+                                        onScrubPosition = { newPos ->
+                                            timelineSnapJob?.cancel()
+                                            timelineSnapJob = null
+                                            onExplorationStarted()
+                                            scope.launch {
+                                                carouselPosition.snapTo(
+                                                    newPos.coerceIn(0f, (libraryState.albums.size - 1).coerceAtLeast(0).toFloat())
+                                                )
+                                            }
+                                        },
+                                        onScrubFinished = { targetIdx ->
+                                            val clamped = targetIdx.coerceIn(0, libraryState.albums.lastIndex)
+                                            val targetAlbum = libraryState.albums.getOrNull(clamped) ?: return@AlbumTimeline
+                                            timelineSnapJob?.cancel()
+                                            onTransitionStarted(targetAlbum.id)
+                                            timelineSnapJob = scope.launch {
+                                                val result = carouselPosition.animateTo(
+                                                    targetValue = clamped.toFloat(),
+                                                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                                                )
+                                                if (result.endReason == AnimationEndReason.Finished) {
+                                                    onAlbumSelectionConfirmed(targetAlbum.id)
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.padding(bottom = 8.dp),
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    LibraryCategory.SONGS -> {
-                        LazyColumn(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .testTag("songs_list_view"),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            itemsIndexed(libraryState.tracks, key = { _, t -> t.id }) { idx, track ->
-                                TrackRowItem(
-                                    track = track,
-                                    isCurrentTrack = track.id == currentTrackId,
-                                    isPlaying = isPlaying,
-                                    showArtwork = true,
-                                    onClick = { onPlayTrackInList(libraryState.tracks, idx) },
-                                    onToggleFavorite = { onToggleFavoriteTrack(track) },
-                                    onPlayNext = { onPlayTrackNext(track) },
-                                    onAddToQueue = { onAddTrackToQueue(track) },
-                                    onAddToPlaylist = { onAddTrackToPlaylist(track) },
-                                )
+                        LibraryCategory.SONGS -> {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("songs_list_view"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                itemsIndexed(libraryState.tracks, key = { _, t -> t.id }) { idx, track ->
+                                    TrackRowItem(
+                                        track = track,
+                                        isCurrentTrack = track.id == currentTrackId,
+                                        isPlaying = isPlaying,
+                                        showArtwork = true,
+                                        onClick = {
+                                            onPlayTrackInList(
+                                                libraryState.tracks,
+                                                idx,
+                                                TrackSelectionContext.GENERAL_SONGS,
+                                            )
+                                        },
+                                        onToggleFavorite = { onToggleFavoriteTrack(track) },
+                                        onPlayNext = { onPlayTrackNext(track) },
+                                        onAddToQueue = { onAddTrackToQueue(track) },
+                                        onAddToPlaylist = { onAddTrackToPlaylist(track) },
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    LibraryCategory.ARTISTS -> {
-                        ArtistScreen(
-                            artists = libraryState.artists,
-                            allTracks = libraryState.tracks,
-                            currentTrackId = currentTrackId,
-                            isPlaying = isPlaying,
-                            onOpenAlbum = onOpenAlbumDetail,
-                            onPlayTracks = onPlayTrackInList,
-                            onToggleFavoriteTrack = onToggleFavoriteTrack,
-                            onPlayTrackNext = onPlayTrackNext,
-                            onAddTrackToQueue = onAddTrackToQueue,
-                            onAddTrackToPlaylist = onAddTrackToPlaylist,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                        LibraryCategory.ARTISTS -> {
+                            ArtistScreen(
+                                artists = libraryState.artists,
+                                allTracks = libraryState.tracks,
+                                currentTrackId = currentTrackId,
+                                isPlaying = isPlaying,
+                                onOpenAlbum = onOpenAlbumDetail,
+                                onPlayTracks = { list, idx ->
+                                    onPlayTrackInList(list, idx, TrackSelectionContext.ARTIST)
+                                },
+                                onToggleFavoriteTrack = onToggleFavoriteTrack,
+                                onPlayTrackNext = onPlayTrackNext,
+                                onAddTrackToQueue = onAddTrackToQueue,
+                                onAddTrackToPlaylist = onAddTrackToPlaylist,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
 
-                    LibraryCategory.PLAYLISTS -> {
-                        PlaylistScreen(
-                            playlists = libraryState.playlists,
-                            resolveTracks = resolvePlaylistTracks,
-                            currentTrackId = currentTrackId,
-                            isPlaying = isPlaying,
-                            onCreatePlaylist = onCreatePlaylist,
-                            onRenamePlaylist = onRenamePlaylist,
-                            onDeletePlaylist = onDeletePlaylist,
-                            onPlayPlaylist = onPlayPlaylist,
-                            onPlayTrackInList = onPlayTrackInList,
-                            onRemoveTrackFromPlaylist = onRemoveTrackFromPlaylist,
-                            onReorderPlaylistTrack = onReorderPlaylistTrack,
-                            onToggleFavoriteTrack = onToggleFavoriteTrack,
-                            onPlayTrackNext = onPlayTrackNext,
-                            onAddTrackToQueue = onAddTrackToQueue,
-                            onAddTrackToPlaylist = onAddTrackToPlaylist,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                        LibraryCategory.PLAYLISTS -> {
+                            PlaylistScreen(
+                                playlists = libraryState.playlists,
+                                resolveTracks = resolvePlaylistTracks,
+                                currentTrackId = currentTrackId,
+                                isPlaying = isPlaying,
+                                onCreatePlaylist = onCreatePlaylist,
+                                onRenamePlaylist = onRenamePlaylist,
+                                onDeletePlaylist = onDeletePlaylist,
+                                onPlayPlaylist = onPlayPlaylist,
+                                onPlayTrackInList = { list, idx ->
+                                    onPlayTrackInList(list, idx, TrackSelectionContext.PLAYLIST)
+                                },
+                                onRemoveTrackFromPlaylist = onRemoveTrackFromPlaylist,
+                                onReorderPlaylistTrack = onReorderPlaylistTrack,
+                                onToggleFavoriteTrack = onToggleFavoriteTrack,
+                                onPlayTrackNext = onPlayTrackNext,
+                                onAddTrackToQueue = onAddTrackToQueue,
+                                onAddTrackToPlaylist = onAddTrackToPlaylist,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
 
-                    LibraryCategory.FAVORITES -> {
-                        FavoritesScreen(
-                            favoriteAlbums = libraryState.albums.filter { it.isFavorite },
-                            favoriteTracks = libraryState.tracks.filter { it.isFavorite },
-                            currentTrackId = currentTrackId,
-                            isPlaying = isPlaying,
-                            onOpenAlbum = onOpenAlbumDetail,
-                            onPlayTrackInList = onPlayTrackInList,
-                            onToggleFavoriteTrack = onToggleFavoriteTrack,
-                            onPlayTrackNext = onPlayTrackNext,
-                            onAddTrackToQueue = onAddTrackToQueue,
-                            onAddTrackToPlaylist = onAddTrackToPlaylist,
-                            modifier = Modifier.weight(1f),
-                        )
+                        LibraryCategory.FAVORITES -> {
+                            FavoritesScreen(
+                                favoriteAlbums = libraryState.albums.filter { it.isFavorite },
+                                favoriteTracks = libraryState.tracks.filter { it.isFavorite },
+                                currentTrackId = currentTrackId,
+                                isPlaying = isPlaying,
+                                onOpenAlbum = onOpenAlbumDetail,
+                                onPlayTrackInList = { list, idx ->
+                                    onPlayTrackInList(list, idx, TrackSelectionContext.FAVORITES)
+                                },
+                                onToggleFavoriteTrack = onToggleFavoriteTrack,
+                                onPlayTrackNext = onPlayTrackNext,
+                                onAddTrackToQueue = onAddTrackToQueue,
+                                onAddTrackToPlaylist = onAddTrackToPlaylist,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        LibraryCategory.FOLDERS, LibraryCategory.SETTINGS -> Unit
                     }
                 }
             }

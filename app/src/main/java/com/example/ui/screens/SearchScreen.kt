@@ -22,6 +22,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.Album
+import com.example.model.Artist
+import com.example.model.AudioFolder
 import com.example.model.Playlist
 import com.example.model.Track
 import com.example.ui.components.ArtworkImage
@@ -55,6 +60,8 @@ fun SearchScreen(
     isPlaying: Boolean,
     onQueryChange: (String) -> Unit,
     onOpenAlbum: (Album) -> Unit,
+    onSelectArtist: (Artist) -> Unit,
+    onSelectFolder: (AudioFolder) -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onPlayPlaylist: (Playlist) -> Unit,
     onToggleFavoriteTrack: (Track) -> Unit,
@@ -76,7 +83,7 @@ fun SearchScreen(
             onValueChange = onQueryChange,
             placeholder = {
                 Text(
-                    "Buscar canciones, álbumes, artistas, géneros, archivos o playlists…",
+                    "Buscar canciones, álbumes, artistas, playlists, géneros o carpetas…",
                     color = AureonColors.TextSecondary,
                 )
             },
@@ -107,20 +114,22 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        val isAllEmpty = results.albums.isEmpty() &&
+            results.tracks.isEmpty() &&
+            results.artists.isEmpty() &&
+            results.playlists.isEmpty() &&
+            results.genres.isEmpty() &&
+            results.folders.isEmpty()
+
         if (query.isBlank()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Escribe para buscar instantáneamente en tu biblioteca local sin conexión.",
+                    text = "Busca canciones, álbumes, artistas, playlists, géneros o carpetas musicales.",
                     color = AureonColors.TextSecondary,
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
-        } else if (
-            results.albums.isEmpty() &&
-            results.tracks.isEmpty() &&
-            results.artists.isEmpty() &&
-            results.playlists.isEmpty()
-        ) {
+        } else if (isAllEmpty) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
                     text = "Sin resultados para \"${results.query}\"",
@@ -182,6 +191,120 @@ fun SearchScreen(
                     }
                 }
 
+                if (results.artists.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Artistas",
+                            color = AureonColors.TextPrimary,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(results.artists, key = { it.name }) { artist ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(AureonColors.ContainerSurface)
+                                        .border(1.dp, AureonColors.SubtleBorder, RoundedCornerShape(12.dp))
+                                        .clickable { onSelectArtist(artist) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        tint = extended.dynamicAccentSoft,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = artist.name,
+                                        color = AureonColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (results.genres.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Géneros",
+                            color = AureonColors.TextPrimary,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(results.genres, key = { it }) { genre ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(AureonColors.ContainerSurface)
+                                        .border(1.dp, AureonColors.SubtleBorder, RoundedCornerShape(12.dp))
+                                        .clickable { onQueryChange(genre) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = extended.dynamicAccentSoft,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = genre,
+                                        color = AureonColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (results.folders.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Carpetas musicales",
+                            color = AureonColors.TextPrimary,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(results.folders, key = { it.path }) { folder ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(AureonColors.ContainerSurface)
+                                        .border(1.dp, AureonColors.SubtleBorder, RoundedCornerShape(12.dp))
+                                        .clickable { onSelectFolder(folder) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Folder,
+                                        contentDescription = null,
+                                        tint = extended.dynamicAccentSoft,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        text = "${folder.displayName} · ${Formatters.formatTrackCount(folder.trackCount)}",
+                                        color = AureonColors.TextPrimary,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (results.playlists.isNotEmpty()) {
                     item {
                         Text(
@@ -190,8 +313,8 @@ fun SearchScreen(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            results.playlists.forEach { pl ->
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(results.playlists, key = { it.id }) { pl ->
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))

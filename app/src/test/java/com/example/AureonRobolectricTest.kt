@@ -13,6 +13,7 @@ import com.example.model.LibraryCategory
 import com.example.model.PlaybackState
 import com.example.model.SortCriteria
 import com.example.model.SortDirection
+import com.example.model.TopNavigationPreferences
 import com.example.ui.components.CategoryNavigation
 import com.example.ui.components.MiniPlayer
 import com.example.ui.theme.AureonTheme
@@ -39,14 +40,18 @@ class AureonRobolectricTest {
     }
 
     @Test
-    fun `top category navigation displays exact Spanish labels with zero numeric counters`() {
+    fun `top category navigation displays fixed search button and clean Spanish labels with zero numeric counters`() {
         var selected: LibraryCategory = LibraryCategory.ALBUMS
+        var searchOpened = false
         composeTestRule.setContent {
             AureonTheme {
                 CategoryNavigation(
                     activeCategory = selected,
+                    isSearchOpen = searchOpened,
+                    topNavigationPreferences = TopNavigationPreferences.Default,
                     sortCriteria = SortCriteria.YEAR,
                     sortDirection = SortDirection.ASCENDING,
+                    onToggleSearch = { searchOpened = !searchOpened },
                     onSelectCategory = { selected = it },
                     onSelectSortCriteria = {},
                     onSetSortDirection = {},
@@ -55,6 +60,9 @@ class AureonRobolectricTest {
             }
         }
         composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("top_search_button").assertIsDisplayed().performClick()
+        assertTrue(searchOpened)
 
         composeTestRule.onNodeWithText("Canciones").assertIsDisplayed()
         composeTestRule.onNodeWithText("Álbumes").assertIsDisplayed()
@@ -81,9 +89,6 @@ class AureonRobolectricTest {
                     onToggleShuffle = {},
                     onCycleRepeat = {},
                     onSeekTo = {},
-                    onOpenQueue = {},
-                    onDragUpProgress = {},
-                    onDragUpReleased = {},
                 )
             }
         }
@@ -96,8 +101,8 @@ class AureonRobolectricTest {
         composeTestRule.onNodeWithTag("control_previous").assertIsDisplayed()
         composeTestRule.onNodeWithTag("control_next").assertIsDisplayed()
         composeTestRule.onNodeWithTag("control_repeat").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("mini_player_queue_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("mini_player_drag_handle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mini_player_queue_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("mini_player_drag_handle").assertDoesNotExist()
         assertTrue(toggledPlay)
     }
 

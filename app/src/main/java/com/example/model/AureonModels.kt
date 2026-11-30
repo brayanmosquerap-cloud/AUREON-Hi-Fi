@@ -174,87 +174,104 @@ enum class SortDirection(val label: String) {
     DESCENDING("Descendente")
 }
 
-enum class LibraryCategory(val label: String) {
-    SONGS("Canciones"),
-    ALBUMS("Álbumes"),
-    ARTISTS("Artistas"),
-    PLAYLISTS("Playlists"),
-    FAVORITES("Favoritos")
-}
-
-enum class SidebarSection(
+enum class LibraryCategory(
     val stableId: String,
     val label: String,
-    val settingsTitle: String,
     val isAlwaysVisible: Boolean,
 ) {
-    LIBRARY(
-        stableId = "sidebar_library",
-        label = "Biblioteca",
-        settingsTitle = "Biblioteca",
+    SONGS(
+        stableId = "top_songs",
+        label = "Canciones",
+        isAlwaysVisible = false,
+    ),
+    ALBUMS(
+        stableId = "top_albums",
+        label = "Álbumes",
         isAlwaysVisible = true,
     ),
-    SEARCH(
-        stableId = "sidebar_search",
-        label = "Buscar",
-        settingsTitle = "Buscar",
+    ARTISTS(
+        stableId = "top_artists",
+        label = "Artistas",
+        isAlwaysVisible = false,
+    ),
+    PLAYLISTS(
+        stableId = "top_playlists",
+        label = "Playlists",
         isAlwaysVisible = false,
     ),
     FAVORITES(
-        stableId = "sidebar_favorites",
+        stableId = "top_favorites",
         label = "Favoritos",
-        settingsTitle = "Favoritos",
         isAlwaysVisible = false,
     ),
     FOLDERS(
-        stableId = "sidebar_folders",
+        stableId = "top_folders",
         label = "Carpetas",
-        settingsTitle = "Carpetas musicales",
         isAlwaysVisible = false,
     ),
     SETTINGS(
-        stableId = "sidebar_settings",
-        label = "Ajustes",
-        settingsTitle = "Configuración",
+        stableId = "top_settings",
+        label = "Configuración",
         isAlwaysVisible = true,
     );
 
     companion object {
-        fun fromStableId(id: String): SidebarSection? = entries.firstOrNull { it.stableId == id }
+        fun fromStableId(id: String): LibraryCategory? = entries.firstOrNull { it.stableId == id }
     }
 }
 
+/**
+ * Persisted visibility preferences for AUREON Hi-Fi's unified customizable top navigation bar.
+ * ALBUMS and SETTINGS are permanently visible; SONGS, ARTISTS, PLAYLISTS, FAVORITES, and FOLDERS
+ * can be toggled by the user. Search remains an independent fixed top-left button.
+ */
 @Immutable
-data class SidebarPreferences(
-    val hiddenSectionIds: Set<String> = emptySet(),
+data class TopNavigationPreferences(
+    val hiddenCategoryIds: Set<String> = emptySet(),
 ) {
-    fun isVisible(section: SidebarSection): Boolean {
-        if (section.isAlwaysVisible) return true
-        return section.stableId !in hiddenSectionIds
+    fun isVisible(category: LibraryCategory): Boolean {
+        if (category.isAlwaysVisible) return true
+        return category.stableId !in hiddenCategoryIds
     }
 
-    fun visibleSections(): List<SidebarSection> =
-        SidebarSection.entries.filter { isVisible(it) }
+    fun visibleCategories(): List<LibraryCategory> =
+        LibraryCategory.entries.filter { isVisible(it) }
 
-    fun withVisibility(section: SidebarSection, visible: Boolean): SidebarPreferences {
-        if (section.isAlwaysVisible) return this
+    fun withVisibility(category: LibraryCategory, visible: Boolean): TopNavigationPreferences {
+        if (category.isAlwaysVisible) return this
         val nextHidden = if (visible) {
-            hiddenSectionIds - section.stableId
+            hiddenCategoryIds - category.stableId
         } else {
-            hiddenSectionIds + section.stableId
+            hiddenCategoryIds + category.stableId
         }
-        return copy(hiddenSectionIds = nextHidden)
+        return copy(hiddenCategoryIds = nextHidden)
     }
 
     companion object {
-        val Default = SidebarPreferences(hiddenSectionIds = emptySet())
+        val Default = TopNavigationPreferences(hiddenCategoryIds = emptySet())
 
         fun sanitizeHiddenIds(rawIds: Set<String>): Set<String> {
-            val customizableIds = SidebarSection.entries
+            val customizableIds = LibraryCategory.entries
                 .filter { !it.isAlwaysVisible }
                 .map { it.stableId }
                 .toSet()
             return rawIds.intersect(customizableIds)
+        }
+
+        /**
+         * Migrates legacy sidebar visibility keys ("sidebar_favorites", "sidebar_folders")
+         * to the unified top navigation keys while discarding obsolete sidebar-only keys.
+         */
+        fun migrateFromLegacySidebarHiddenIds(legacySidebarHiddenIds: Set<String>): Set<String> {
+            val mapped = buildSet {
+                if ("sidebar_favorites" in legacySidebarHiddenIds) {
+                    add(LibraryCategory.FAVORITES.stableId)
+                }
+                if ("sidebar_folders" in legacySidebarHiddenIds) {
+                    add(LibraryCategory.FOLDERS.stableId)
+                }
+            }
+            return sanitizeHiddenIds(mapped)
         }
     }
 }
@@ -375,10 +392,28 @@ enum class InterfaceModePreference(
 enum class SelectionOrigin {
     USER_GESTURE,
     USER_TAP,
+    TRACK_DIRECT_SELECTION,
+    SKIP_NEXT,
+    SKIP_PREVIOUS,
+    TRACK_AUTO_ADVANCE,
     EXTERNAL_MEDIA_CONTROL,
     ANDROID_AUTO,
     STATE_RESTORATION,
     ORIENTATION_OR_MODE_CHANGE,
+}
+
+/**
+ * Identifies the UI section from which a user explicitly tapped a track to play,
+ * governing queue preservation (album sequence vs. playlist/favorites sequence).
+ */
+enum class TrackSelectionContext {
+    GENERAL_SONGS,
+    ALBUM_DETAIL,
+    SEARCH,
+    ARTIST,
+    FOLDER,
+    FAVORITES,
+    PLAYLIST,
 }
 
 @Immutable
@@ -387,7 +422,7 @@ data class AppearancePreferences(
     val dynamicColorsEnabled: Boolean = true,
     val manualAccentArgb: Int = DEFAULT_MANUAL_ACCENT_ARGB,
     val lastCustomAccentArgb: Int = DEFAULT_MANUAL_ACCENT_ARGB,
-    val sidebarPreferences: SidebarPreferences = SidebarPreferences.Default,
+    val topNavigationPreferences: TopNavigationPreferences = TopNavigationPreferences.Default,
     val interfaceMode: InterfaceModePreference = InterfaceModePreference.AUTO,
 ) {
     companion object {
@@ -398,7 +433,7 @@ data class AppearancePreferences(
 
 @Immutable
 data class UserPreferences(
-    // Apariencia, interfaz adaptativa, personalización cromática y barra lateral
+    // Apariencia, interfaz adaptativa, personalización cromática y navegación superior
     val appearance: AppearancePreferences = AppearancePreferences.Default,
     // Ordenamiento persistido
     val sortCriteria: SortCriteria = SortCriteria.YEAR,
@@ -412,6 +447,6 @@ data class UserPreferences(
 ) {
     val amoledMode: Boolean get() = appearance.amoledMode
     val dynamicColorsEnabled: Boolean get() = appearance.dynamicColorsEnabled
-    val sidebarPreferences: SidebarPreferences get() = appearance.sidebarPreferences
+    val topNavigationPreferences: TopNavigationPreferences get() = appearance.topNavigationPreferences
     val interfaceMode: InterfaceModePreference get() = appearance.interfaceMode
 }

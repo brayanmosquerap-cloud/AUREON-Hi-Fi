@@ -2,22 +2,21 @@
 <resources>
     <string name="app_name">AUREON Hi-Fi</string>
 
-    <!-- Navegación lateral -->
-    <string name="nav_library">Biblioteca</string>
+    <!-- Navegación superior -->
     <string name="nav_search">Buscar</string>
-    <string name="nav_favorites">Favoritos</string>
-    <string name="nav_folders">Carpetas</string>
-    <string name="nav_settings">Ajustes</string>
     <string name="nav_equalizer">Ecualizador</string>
+    <string name="cd_open_search">Abrir buscador musical</string>
+    <string name="cd_close_search">Cerrar buscador musical</string>
 
-    <!-- Personalización de la barra lateral -->
-    <string name="settings_sidebar_customize_title">Personalizar barra lateral</string>
-    <string name="settings_sidebar_customize_desc">Selecciona los apartados que deseas mostrar en la barra lateral de navegación</string>
-    <string name="settings_sidebar_always_visible">Siempre visible</string>
-    <string name="settings_sidebar_visible">Visible</string>
-    <string name="settings_sidebar_hidden">Oculto</string>
-    <string name="settings_sidebar_preview">Vista previa</string>
-    <string name="settings_sidebar_reset_defaults">Restaurar valores predeterminados</string>
+    <!-- Personalización de la navegación superior -->
+    <string name="settings_top_nav_customize_title">Personalizar navegación superior</string>
+    <string name="settings_top_nav_customize_desc">Selecciona las categorías que deseas mostrar en la barra de navegación superior</string>
+    <string name="settings_top_nav_always_visible">Siempre visible</string>
+    <string name="settings_top_nav_visible">Visible</string>
+    <string name="settings_top_nav_hidden">Oculto</string>
+    <string name="settings_top_nav_preview">Vista previa</string>
+    <string name="settings_top_nav_search_note">El botón Buscar permanece siempre visible en la esquina superior izquierda.</string>
+    <string name="settings_top_nav_reset_defaults">Restaurar valores predeterminados</string>
 
     <!-- Personalización cromática -->
     <string name="settings_dynamic_colors_title">Colores dinámicos</string>
@@ -80,8 +79,6 @@
     <string name="cd_queue">Abrir cola de reproducción</string>
     <string name="cd_more_options">Más opciones</string>
     <string name="cd_back">Volver</string>
-    <string name="cd_expand_player">Abrir reproductor completo</string>
-    <string name="cd_collapse_player">Cerrar reproductor completo</string>
     <string name="cd_album_art">Carátula del álbum</string>
     <string name="cd_aureon_logo">Logotipo de AUREON Hi-Fi</string>
 

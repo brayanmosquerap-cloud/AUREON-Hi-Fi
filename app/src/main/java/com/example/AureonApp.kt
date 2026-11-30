@@ -3,8 +3,10 @@ package com.example
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -12,8 +14,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,27 +58,24 @@ import com.example.adaptive.LocalAdaptiveLayoutSpec
 import com.example.adaptive.PresentationMode
 import com.example.adaptive.rememberAdaptiveLayoutSpec
 import com.example.model.Album
-import com.example.model.AlbumColorPalette
 import com.example.model.LibraryCategory
 import com.example.model.Playlist
 import com.example.model.SelectionOrigin
-import com.example.model.SidebarSection
+import com.example.model.Track
+import com.example.model.TrackSelectionContext
 import com.example.navigation.AppShell
 import com.example.ui.components.CategoryNavigation
 import com.example.ui.components.MiniPlayer
 import com.example.ui.layouts.NativeCarLayout
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.EqualizerScreen
-import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.FolderBrowser
 import com.example.ui.screens.MusicLibraryScreen
-import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.PlaybackQueue
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AureonColors
 import com.example.ui.theme.AureonTheme
-import com.example.ui.theme.DesignTokens
 import com.example.ui.theme.LocalAureonColors
 import com.example.utilities.Formatters
 import com.example.utilities.lerpPalette
@@ -103,14 +99,13 @@ fun AureonApp(
     val viewModel: AureonViewModel = viewModel(factory = AureonViewModel.factory(container))
 
     val libraryState by viewModel.libraryUiState.collectAsStateWithLifecycle()
-    val activeSidebar by viewModel.activeSidebarSection.collectAsStateWithLifecycle()
     val activeCategory by viewModel.activeCategory.collectAsStateWithLifecycle()
+    val isSearchOpen by viewModel.isSearchOpen.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val appearance by viewModel.appearancePreferences.collectAsStateWithLifecycle()
     val equalizerState by viewModel.equalizerState.collectAsStateWithLifecycle()
     val outputDevices by viewModel.outputDevices.collectAsStateWithLifecycle()
-    val lyricsData by viewModel.lyricsData.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
@@ -122,8 +117,6 @@ fun AureonApp(
 
     // Modal / overlay navigation states
     var openedAlbumDetailId by remember { mutableStateOf<String?>(null) }
-    var showNowPlaying by remember { mutableStateOf(false) }
-    var nowPlayingDragPreview by remember { mutableFloatStateOf(0f) }
     var showQueuePanel by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     var infoDialogAlbum by remember { mutableStateOf<Album?>(null) }
@@ -220,11 +213,6 @@ fun AureonApp(
         label = "global_accent_bright",
     )
 
-    val playingAlbumPalette = remember(playbackState.playingAlbumId, libraryState.albums) {
-        libraryState.albums.firstOrNull { it.id == playbackState.playingAlbumId }?.palette
-            ?: AlbumColorPalette.Default
-    }
-
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val adaptiveSpec = rememberAdaptiveLayoutSpec(
             maxWidth = maxWidth,
@@ -240,13 +228,23 @@ fun AureonApp(
                 accentBrightColor = animatedAccentBright,
                 useAccentForFavorites = !appearance.dynamicColorsEnabled,
             ) {
+                BackHandler(enabled = isSearchOpen && openedAlbumDetailId == null && !showEqualizer && !showQueuePanel) {
+                    viewModel.closeSearch()
+                }
+                BackHandler(enabled = !isSearchOpen && activeCategory != LibraryCategory.ALBUMS && openedAlbumDetailId == null && !showEqualizer && !showQueuePanel) {
+                    viewModel.selectCategory(LibraryCategory.ALBUMS)
+                }
+
                 val topBarSlot: (@Composable () -> Unit)? =
-                    if (activeSidebar == SidebarSection.LIBRARY && openedAlbumDetailId == null && !showEqualizer) {
+                    if (openedAlbumDetailId == null && !showEqualizer) {
                         {
                             CategoryNavigation(
                                 activeCategory = activeCategory,
+                                isSearchOpen = isSearchOpen,
+                                topNavigationPreferences = appearance.topNavigationPreferences,
                                 sortCriteria = preferences.sortCriteria,
                                 sortDirection = preferences.sortDirection,
+                                onToggleSearch = { viewModel.toggleSearch() },
                                 onSelectCategory = { viewModel.selectCategory(it) },
                                 onSelectSortCriteria = { viewModel.updateSortCriteria(it) },
                                 onSetSortDirection = { viewModel.setSortDirection(it) },
@@ -267,187 +265,225 @@ fun AureonApp(
                         onToggleShuffle = { viewModel.toggleShuffle() },
                         onCycleRepeat = { viewModel.cycleRepeatMode() },
                         onSeekTo = { viewModel.seekTo(it) },
-                        onOpenQueue = { showQueuePanel = true },
-                        onDragUpProgress = { progress -> nowPlayingDragPreview = progress },
-                        onDragUpReleased = { shouldOpen ->
-                            nowPlayingDragPreview = 0f
-                            if (shouldOpen) {
-                                viewModel.refreshOutputDevices()
-                                showNowPlaying = true
-                            }
-                        },
                     )
+                }
+
+                val handleDirectTrackSelection: (List<Track>, Int, TrackSelectionContext) -> Unit = { tracks, idx, selectionContext ->
+                    openedAlbumDetailId = null
+                    showEqualizer = false
+                    viewModel.playTrackInList(tracks, idx, selectionContext)
                 }
 
                 val mainContentSlot: @Composable () -> Unit = {
                     val detailAlbum = openedAlbumDetailId?.let { id ->
                         libraryState.albums.firstOrNull { it.id == id }
                     }
+                    val destinationKey = when {
+                        showEqualizer -> "equalizer"
+                        detailAlbum != null -> "album_detail_${detailAlbum.id}"
+                        isSearchOpen -> "search"
+                        activeCategory == LibraryCategory.FOLDERS -> "folders"
+                        activeCategory == LibraryCategory.SETTINGS -> "settings"
+                        else -> "library"
+                    }
 
-                    when {
-                        showEqualizer -> {
-                            EqualizerScreen(
-                                equalizerState = equalizerState,
-                                outputDevices = outputDevices,
-                                onBack = { showEqualizer = false },
-                                onToggleEnabled = { viewModel.setEqualizerEnabled(it) },
-                                onSelectPreset = { viewModel.selectEqualizerPreset(it) },
-                                onBandLevelChanged = { idx, mb -> viewModel.setEqualizerBandLevel(idx, mb) },
-                                onResetFlat = { viewModel.resetEqualizer() },
-                            )
-                        }
-
-                        detailAlbum != null -> {
-                            val albumTracks = remember(detailAlbum.id, libraryState.tracks) {
-                                viewModel.getTracksForAlbum(detailAlbum.id)
+                    AnimatedContent(
+                        targetState = destinationKey,
+                        transitionSpec = {
+                            if (adaptiveSpec.isSystemReduceMotion) {
+                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            } else {
+                                fadeIn(tween(durationMillis = 230, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(durationMillis = 160, easing = FastOutSlowInEasing))
                             }
-                            AlbumDetailScreen(
-                                album = detailAlbum,
-                                tracks = albumTracks,
-                                currentTrackId = playbackState.currentTrackId,
-                                isPlaying = playbackState.isPlaying,
-                                onBack = { openedAlbumDetailId = null },
-                                onPlayAlbum = { viewModel.playAlbum(detailAlbum.id, shuffle = false) },
-                                onShuffleAlbum = { viewModel.playAlbum(detailAlbum.id, shuffle = true) },
-                                onToggleFavoriteAlbum = { viewModel.toggleAlbumFavorite(detailAlbum) },
-                                onAddAlbumToQueue = { viewModel.addAlbumToQueue(detailAlbum.id) },
-                                onAddAlbumToPlaylist = {
-                                    addToPlaylistTrackIds = albumTracks.map { it.id }
-                                },
-                                onPlayTrackAt = { idx -> viewModel.playTrackInList(albumTracks, idx) },
-                                onToggleFavoriteTrack = { viewModel.toggleTrackFavorite(it) },
-                                onPlayTrackNext = { viewModel.playTrackNext(it) },
-                                onAddTrackToQueue = { viewModel.addTrackToQueue(it) },
-                                onAddTrackToPlaylist = { addToPlaylistTrackIds = listOf(it.id) },
-                            )
-                        }
+                        },
+                        label = "main_section_transition",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { dest ->
+                        when {
+                            dest == "equalizer" -> {
+                                EqualizerScreen(
+                                    equalizerState = equalizerState,
+                                    outputDevices = outputDevices,
+                                    onBack = { showEqualizer = false },
+                                    onToggleEnabled = { viewModel.setEqualizerEnabled(it) },
+                                    onSelectPreset = { viewModel.selectEqualizerPreset(it) },
+                                    onBandLevelChanged = { idx, mb -> viewModel.setEqualizerBandLevel(idx, mb) },
+                                    onResetFlat = { viewModel.resetEqualizer() },
+                                )
+                            }
 
-                        activeSidebar == SidebarSection.SEARCH -> {
-                            SearchScreen(
-                                query = searchQuery,
-                                results = searchResults,
-                                currentTrackId = playbackState.currentTrackId,
-                                isPlaying = playbackState.isPlaying,
-                                onQueryChange = { viewModel.updateSearchQuery(it) },
-                                onOpenAlbum = { openedAlbumDetailId = it.id },
-                                onPlayTracks = { list, idx -> viewModel.playTrackInList(list, idx) },
-                                onPlayPlaylist = { viewModel.playPlaylist(it, false) },
-                                onToggleFavoriteTrack = { viewModel.toggleTrackFavorite(it) },
-                                onPlayTrackNext = { viewModel.playTrackNext(it) },
-                                onAddTrackToQueue = { viewModel.addTrackToQueue(it) },
-                                onAddTrackToPlaylist = { addToPlaylistTrackIds = listOf(it.id) },
-                            )
-                        }
+                            dest.startsWith("album_detail_") && detailAlbum != null -> {
+                                val albumTracks = remember(detailAlbum.id, libraryState.tracks) {
+                                    viewModel.getTracksForAlbum(detailAlbum.id)
+                                }
+                                AlbumDetailScreen(
+                                    album = detailAlbum,
+                                    tracks = albumTracks,
+                                    currentTrackId = playbackState.currentTrackId,
+                                    isPlaying = playbackState.isPlaying,
+                                    onBack = { openedAlbumDetailId = null },
+                                    onPlayAlbum = { viewModel.playAlbum(detailAlbum.id, shuffle = null) },
+                                    onShuffleAlbum = { viewModel.playAlbum(detailAlbum.id, shuffle = true) },
+                                    onToggleFavoriteAlbum = { viewModel.toggleAlbumFavorite(detailAlbum) },
+                                    onAddAlbumToQueue = { viewModel.addAlbumToQueue(detailAlbum.id) },
+                                    onAddAlbumToPlaylist = {
+                                        addToPlaylistTrackIds = albumTracks.map { it.id }
+                                    },
+                                    onPlayTrackAt = { idx ->
+                                        handleDirectTrackSelection(
+                                            albumTracks,
+                                            idx,
+                                            TrackSelectionContext.ALBUM_DETAIL,
+                                        )
+                                    },
+                                    onToggleFavoriteTrack = { viewModel.toggleTrackFavorite(it) },
+                                    onPlayTrackNext = { viewModel.playTrackNext(it) },
+                                    onAddTrackToQueue = { viewModel.addTrackToQueue(it) },
+                                    onAddTrackToPlaylist = { addToPlaylistTrackIds = listOf(it.id) },
+                                )
+                            }
 
-                        activeSidebar == SidebarSection.FAVORITES -> {
-                            FavoritesScreen(
-                                favoriteAlbums = libraryState.albums.filter { it.isFavorite },
-                                favoriteTracks = libraryState.tracks.filter { it.isFavorite },
-                                currentTrackId = playbackState.currentTrackId,
-                                isPlaying = playbackState.isPlaying,
-                                onOpenAlbum = { openedAlbumDetailId = it.id },
-                                onPlayTrackInList = { list, idx -> viewModel.playTrackInList(list, idx) },
-                                onToggleFavoriteTrack = { viewModel.toggleTrackFavorite(it) },
-                                onPlayTrackNext = { viewModel.playTrackNext(it) },
-                                onAddTrackToQueue = { viewModel.addTrackToQueue(it) },
-                                onAddTrackToPlaylist = { addToPlaylistTrackIds = listOf(it.id) },
-                            )
-                        }
+                            dest == "search" -> {
+                                SearchScreen(
+                                    query = searchQuery,
+                                    results = searchResults,
+                                    currentTrackId = playbackState.currentTrackId,
+                                    isPlaying = playbackState.isPlaying,
+                                    onQueryChange = { viewModel.updateSearchQuery(it) },
+                                    onOpenAlbum = { openedAlbumDetailId = it.id },
+                                    onSelectArtist = { artist ->
+                                        viewModel.updateSearchQuery(artist.name)
+                                    },
+                                    onSelectFolder = {
+                                        viewModel.selectCategory(LibraryCategory.FOLDERS)
+                                    },
+                                    onPlayTracks = { list, idx ->
+                                        handleDirectTrackSelection(
+                                            list,
+                                            idx,
+                                            TrackSelectionContext.SEARCH,
+                                        )
+                                    },
+                                    onPlayPlaylist = { viewModel.playPlaylist(it, false) },
+                                    onToggleFavoriteTrack = { viewModel.toggleTrackFavorite(it) },
+                                    onPlayTrackNext = { viewModel.playTrackNext(it) },
+                                    onAddTrackToQueue = { viewModel.addTrackToQueue(it) },
+                                    onAddTrackToPlaylist = { addToPlaylistTrackIds = listOf(it.id) },
+                                )
+                            }
 
-                        activeSidebar == SidebarSection.FOLDERS -> {
-                            FolderBrowser(
-                                folders = libraryState.folders,
-                                onPickSafFolder = { safFolderLauncher.launch(null) },
-                                onImportAudioFiles = { safFilesLauncher.launch(arrayOf("audio/*")) },
-                                onRescanLibrary = { viewModel.scanLibrary() },
-                                onToggleFolderExcluded = { viewModel.toggleFolderExcluded(it) },
-                            )
-                        }
+                            dest == "folders" -> {
+                                FolderBrowser(
+                                    folders = libraryState.folders,
+                                    allTracks = libraryState.tracks,
+                                    currentTrackId = playbackState.currentTrackId,
+                                    isPlaying = playbackState.isPlaying,
+                                    onPickSafFolder = { safFolderLauncher.launch(null) },
+                                    onImportAudioFiles = { safFilesLauncher.launch(arrayOf("audio/*")) },
+                                    onRescanLibrary = { viewModel.scanLibrary() },
+                                    onToggleFolderExcluded = { viewModel.toggleFolderExcluded(it) },
+                                    onPlayTrackInFolder = { list, idx ->
+                                        handleDirectTrackSelection(
+                                            list,
+                                            idx,
+                                            TrackSelectionContext.FOLDER,
+                                        )
+                                    },
+                                    onToggleFavoriteTrack = { viewModel.toggleTrackFavorite(it) },
+                                    onPlayTrackNext = { viewModel.playTrackNext(it) },
+                                    onAddTrackToQueue = { viewModel.addTrackToQueue(it) },
+                                    onAddTrackToPlaylist = { addToPlaylistTrackIds = listOf(it.id) },
+                                )
+                            }
 
-                        activeSidebar == SidebarSection.SETTINGS -> {
-                            SettingsScreen(
-                                preferences = preferences,
-                                appearance = appearance,
-                                activePresentationMode = adaptiveSpec.mode,
-                                isAndroidAutoConnected = isAndroidAutoConnected,
-                                outputDevices = outputDevices,
-                                cacheSizeBytes = viewModel.getCacheSizeBytes(),
-                                totalTracksCount = libraryState.tracks.size,
-                                totalAlbumsCount = libraryState.albums.size,
-                                onUpdatePreferences = { viewModel.updatePreferences(it) },
-                                onSetAmoledMode = { viewModel.setAmoledMode(it) },
-                                onSetDynamicColorsEnabled = { viewModel.setDynamicColorsEnabled(it) },
-                                onSelectPresetAccent = { argb ->
-                                    viewModel.setManualAccentColor(argb, isCustom = false)
-                                },
-                                onApplyCustomAccent = { argb ->
-                                    viewModel.setManualAccentColor(argb, isCustom = true)
-                                },
-                                onSetSidebarSectionVisible = { section, visible ->
-                                    viewModel.setSidebarSectionVisible(section, visible)
-                                },
-                                onResetSidebarDefaults = { viewModel.resetSidebarPreferences() },
-                                onSetInterfaceMode = { mode -> viewModel.setInterfaceMode(mode) },
-                                onResetAll = { viewModel.resetAllPreferences() },
-                                onOpenFolders = { viewModel.selectSidebarSection(SidebarSection.FOLDERS) },
-                                onRescanLibrary = { viewModel.scanLibrary() },
-                                onClearCaches = { viewModel.clearCaches() },
-                                onOpenEqualizer = {
-                                    viewModel.refreshOutputDevices()
-                                    showEqualizer = true
-                                },
-                            )
-                        }
+                            dest == "settings" -> {
+                                SettingsScreen(
+                                    preferences = preferences,
+                                    appearance = appearance,
+                                    activePresentationMode = adaptiveSpec.mode,
+                                    isAndroidAutoConnected = isAndroidAutoConnected,
+                                    outputDevices = outputDevices,
+                                    cacheSizeBytes = viewModel.getCacheSizeBytes(),
+                                    totalTracksCount = libraryState.tracks.size,
+                                    totalAlbumsCount = libraryState.albums.size,
+                                    onUpdatePreferences = { viewModel.updatePreferences(it) },
+                                    onSetAmoledMode = { viewModel.setAmoledMode(it) },
+                                    onSetDynamicColorsEnabled = { viewModel.setDynamicColorsEnabled(it) },
+                                    onSelectPresetAccent = { argb ->
+                                        viewModel.setManualAccentColor(argb, isCustom = false)
+                                    },
+                                    onApplyCustomAccent = { argb ->
+                                        viewModel.setManualAccentColor(argb, isCustom = true)
+                                    },
+                                    onSetTopNavCategoryVisible = { category, visible ->
+                                        viewModel.setTopNavCategoryVisible(category, visible)
+                                    },
+                                    onResetTopNavDefaults = { viewModel.resetTopNavDefaults() },
+                                    onSetInterfaceMode = { mode -> viewModel.setInterfaceMode(mode) },
+                                    onResetAll = { viewModel.resetAllPreferences() },
+                                    onOpenFolders = { viewModel.selectCategory(LibraryCategory.FOLDERS) },
+                                    onRescanLibrary = { viewModel.scanLibrary() },
+                                    onClearCaches = { viewModel.clearCaches() },
+                                    onOpenEqualizer = {
+                                        viewModel.refreshOutputDevices()
+                                        showEqualizer = true
+                                    },
+                                )
+                            }
 
-                        else -> {
-                            MusicLibraryScreen(
-                                libraryState = libraryState,
-                                activeCategory = activeCategory,
-                                carouselPosition = carouselPosition,
-                                playingAlbumId = playbackState.playingAlbumId,
-                                currentTrackId = playbackState.currentTrackId,
-                                currentTrackTitle = playbackState.currentTrack?.title,
-                                isPlaying = playbackState.isPlaying,
-                                preferences = preferences,
-                                lastSelectionOrigin = lastSelectionOrigin,
-                                resolvePlaylistTracks = { viewModel.resolveTracksForPlaylist(it) },
-                                onExplorationStarted = { viewModel.onAlbumExploring() },
-                                onTransitionStarted = { albumId -> viewModel.onAlbumTransitioning(albumId) },
-                                onAlbumSelectionConfirmed = { albumId ->
-                                    viewModel.onAlbumSelectionConfirmed(albumId, SelectionOrigin.USER_GESTURE)
-                                },
-                                onOpenAlbumDetail = { openedAlbumDetailId = it.id },
-                                onPlayAlbum = { album ->
-                                    if (album.id == playbackState.playingAlbumId) {
-                                        viewModel.togglePlayPause()
-                                    } else {
-                                        viewModel.playAlbum(album.id, shuffle = false)
-                                    }
-                                },
-                                onShuffleAlbum = { viewModel.playAlbum(it.id, shuffle = true) },
-                                onToggleFavoriteAlbum = { viewModel.toggleAlbumFavorite(it) },
-                                onAddAlbumToQueue = { viewModel.addAlbumToQueue(it.id) },
-                                onAddAlbumToPlaylist = { album ->
-                                    addToPlaylistTrackIds = viewModel.getTracksForAlbum(album.id).map { it.id }
-                                },
-                                onShowAlbumInfo = { infoDialogAlbum = it },
-                                onPlayTrackInList = { list, idx -> viewModel.playTrackInList(list, idx) },
-                                onToggleFavoriteTrack = { viewModel.toggleTrackFavorite(it) },
-                                onPlayTrackNext = { viewModel.playTrackNext(it) },
-                                onAddTrackToQueue = { viewModel.addTrackToQueue(it) },
-                                onAddTrackToPlaylist = { addToPlaylistTrackIds = listOf(it.id) },
-                                onCreatePlaylist = { viewModel.createPlaylist(it) },
-                                onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
-                                onDeletePlaylist = { viewModel.deletePlaylist(it) },
-                                onPlayPlaylist = { pl, shuffle -> viewModel.playPlaylist(pl, shuffle) },
-                                onRemoveTrackFromPlaylist = { id, pos -> viewModel.removeTrackFromPlaylist(id, pos) },
-                                onReorderPlaylistTrack = { id, from, to -> viewModel.reorderPlaylistTrack(id, from, to) },
-                                onRequestPermission = { permissionLauncher.launch(requiredAudioPermission) },
-                                onPickSafFolder = { safFolderLauncher.launch(null) },
-                                onImportFiles = { safFilesLauncher.launch(arrayOf("audio/*")) },
-                                onRescanLibrary = { viewModel.scanLibrary() },
-                                onToggleDemoPreview = { viewModel.toggleDemoPreviewMode(it) },
-                            )
+                            else -> {
+                                MusicLibraryScreen(
+                                    libraryState = libraryState,
+                                    activeCategory = activeCategory,
+                                    carouselPosition = carouselPosition,
+                                    playingAlbumId = playbackState.playingAlbumId,
+                                    currentTrackId = playbackState.currentTrackId,
+                                    currentTrackTitle = playbackState.currentTrack?.title,
+                                    isPlaying = playbackState.isPlaying,
+                                    preferences = preferences,
+                                    lastSelectionOrigin = lastSelectionOrigin,
+                                    resolvePlaylistTracks = { viewModel.resolveTracksForPlaylist(it) },
+                                    onExplorationStarted = { viewModel.onAlbumExploring() },
+                                    onTransitionStarted = { albumId -> viewModel.onAlbumTransitioning(albumId) },
+                                    onAlbumSelectionConfirmed = { albumId ->
+                                        viewModel.onAlbumSelectionConfirmed(albumId, SelectionOrigin.USER_GESTURE)
+                                    },
+                                    onOpenAlbumDetail = { openedAlbumDetailId = it.id },
+                                    onPlayAlbum = { album ->
+                                        if (album.id == playbackState.playingAlbumId) {
+                                            viewModel.togglePlayPause()
+                                        } else {
+                                            viewModel.playAlbum(album.id, shuffle = null)
+                                        }
+                                    },
+                                    onShuffleAlbum = { viewModel.playAlbum(it.id, shuffle = true) },
+                                    onToggleFavoriteAlbum = { viewModel.toggleAlbumFavorite(it) },
+                                    onAddAlbumToQueue = { viewModel.addAlbumToQueue(it.id) },
+                                    onAddAlbumToPlaylist = { album ->
+                                        addToPlaylistTrackIds = viewModel.getTracksForAlbum(album.id).map { it.id }
+                                    },
+                                    onShowAlbumInfo = { infoDialogAlbum = it },
+                                    onPlayTrackInList = { list, idx, selectionContext ->
+                                        handleDirectTrackSelection(list, idx, selectionContext)
+                                    },
+                                    onToggleFavoriteTrack = { viewModel.toggleTrackFavorite(it) },
+                                    onPlayTrackNext = { viewModel.playTrackNext(it) },
+                                    onAddTrackToQueue = { viewModel.addTrackToQueue(it) },
+                                    onAddTrackToPlaylist = { addToPlaylistTrackIds = listOf(it.id) },
+                                    onCreatePlaylist = { viewModel.createPlaylist(it) },
+                                    onRenamePlaylist = { id, name -> viewModel.renamePlaylist(id, name) },
+                                    onDeletePlaylist = { viewModel.deletePlaylist(it) },
+                                    onPlayPlaylist = { pl, shuffle -> viewModel.playPlaylist(pl, shuffle) },
+                                    onRemoveTrackFromPlaylist = { id, pos -> viewModel.removeTrackFromPlaylist(id, pos) },
+                                    onReorderPlaylistTrack = { id, from, to -> viewModel.reorderPlaylistTrack(id, from, to) },
+                                    onRequestPermission = { permissionLauncher.launch(requiredAudioPermission) },
+                                    onPickSafFolder = { safFolderLauncher.launch(null) },
+                                    onImportFiles = { safFilesLauncher.launch(arrayOf("audio/*")) },
+                                    onRescanLibrary = { viewModel.scanLibrary() },
+                                    onToggleDemoPreview = { viewModel.toggleDemoPreviewMode(it) },
+                                )
+                            }
                         }
                     }
                 }
@@ -457,19 +493,18 @@ fun AureonApp(
                         NativeCarLayout(
                             libraryState = libraryState,
                             playbackState = playbackState,
-                            activeSection = activeSidebar,
                             activeCategory = activeCategory,
-                            sidebarPreferences = appearance.sidebarPreferences,
+                            isSearchOpen = isSearchOpen,
                             carouselPosition = carouselPosition,
-                            onSelectSection = { section ->
-                                openedAlbumDetailId = null
-                                showEqualizer = false
-                                viewModel.selectSidebarSection(section)
-                            },
                             onSelectCategory = { category ->
                                 openedAlbumDetailId = null
                                 showEqualizer = false
                                 viewModel.selectCategory(category)
+                            },
+                            onOpenSearch = {
+                                openedAlbumDetailId = null
+                                showEqualizer = false
+                                viewModel.openSearch()
                             },
                             onStepAlbumConfirmed = { album, _ ->
                                 viewModel.onAlbumSelectionConfirmed(album.id, SelectionOrigin.USER_TAP)
@@ -484,61 +519,13 @@ fun AureonApp(
                         )
                     } else {
                         AppShell(
-                            activeSection = activeSidebar,
-                            sidebarPreferences = appearance.sidebarPreferences,
-                            onSelectSection = { section ->
-                                openedAlbumDetailId = null
-                                showEqualizer = false
-                                viewModel.selectSidebarSection(section)
-                            },
                             topBar = topBarSlot,
                             miniPlayer = miniPlayerSlot,
                             content = mainContentSlot,
                         )
                     }
 
-                    // Interactive upward drag preview veil from MiniPlayer
-                    if (nowPlayingDragPreview > 0.02f && !showNowPlaying) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { alpha = nowPlayingDragPreview * 0.55f }
-                                .background(Color.Black)
-                        )
-                    }
-
-            // Full-screen NowPlayingScreen overlay (preserves active playback seamlessly)
-            AnimatedVisibility(
-                visible = showNowPlaying,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-            ) {
-                val livePositionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
-                NowPlayingScreen(
-                    playbackState = playbackState,
-                    positionMs = livePositionMs,
-                    palette = playingAlbumPalette,
-                    lyricsData = lyricsData,
-                    outputDevices = outputDevices,
-                    ambientGlowIntensity = DesignTokens.AMBIENT_GLOW_INTENSITY,
-                    onDismiss = { showNowPlaying = false },
-                    onTogglePlayPause = { viewModel.togglePlayPause() },
-                    onSkipPrevious = { viewModel.skipPrevious() },
-                    onSkipNext = { viewModel.skipNext() },
-                    onToggleShuffle = { viewModel.toggleShuffle() },
-                    onCycleRepeat = { viewModel.cycleRepeatMode() },
-                    onSeekTo = { viewModel.seekTo(it) },
-                    onToggleFavorite = { viewModel.toggleTrackFavorite(it) },
-                    onOpenEqualizer = {
-                        showNowPlaying = false
-                        viewModel.refreshOutputDevices()
-                        showEqualizer = true
-                    },
-                    onOpenQueue = { showQueuePanel = true },
-                )
-            }
-
-            // PlaybackQueue slide-over panel
+                    // PlaybackQueue slide-over panel
             AnimatedVisibility(
                 visible = showQueuePanel,
                 enter = fadeIn(),

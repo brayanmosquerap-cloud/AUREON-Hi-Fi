@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -10,40 +9,25 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.adaptive.LocalAdaptiveLayoutSpec
 import com.example.adaptive.PresentationMode
 import com.example.model.PlaybackState
-import com.example.ui.theme.AureonColors
 import com.example.ui.theme.LocalAureonColors
 
 /**
  * Pure, symmetric, metadata-free bottom playback control console (MiniPlayer).
- * - ZERO artwork, album/track/artist metadata, status placeholders, dividers, or volume controls
- * - Wide interactive horizontal progress bar above the 5 transport controls
- * - Play/Pause button mathematically centered horizontally across the console in ALL modes
- * - Narrow phones (< 460dp): Queue button moves into the footer strip beside the drag handle so
- *   Repeat and Queue NEVER collide while maintaining >= 48dp touch targets
- * - Phone landscape: low-profile vertical spacing maximizing carousel height
- * - Native car: oversized tactile transport buttons for safe driving operation
- * - Upward drag gesture across free console areas opens full-screen NowPlayingScreen
+ * - Contains EXCLUSIVELY: interactive horizontal progress bar (elapsed/total duration) and
+ *   symmetric 5-button transport controls (Shuffle, Previous, Play/Pause, Next, Repeat).
+ * - ZERO vertical swipe gestures, ZERO drag handle indicator, ZERO queue button, artwork,
+ *   track/artist/album metadata, status text, dividers, or volume controls.
+ * - Play/Pause button stays mathematically centered horizontally across all form factors and orientations.
  */
 @Composable
 fun MiniPlayer(
@@ -55,9 +39,6 @@ fun MiniPlayer(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onSeekTo: (Long) -> Unit,
-    onOpenQueue: () -> Unit,
-    onDragUpProgress: (Float) -> Unit,
-    onDragUpReleased: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val extended = LocalAureonColors.current
@@ -65,35 +46,12 @@ fun MiniPlayer(
     val shape = RoundedCornerShape(if (spec.isCompactHeight) 18.dp else 22.dp)
     val hasActiveTrack = playbackState.currentTrack != null && playbackState.durationMs > 0L
 
-    var accumulatedUpDrag by remember { mutableFloatStateOf(0f) }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(extended.consoleSurface)
             .border(1.dp, extended.borderSubtle, shape)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { accumulatedUpDrag = 0f },
-                    onVerticalDrag = { change, dragAmount ->
-                        if (dragAmount < -1f || accumulatedUpDrag > 0f) {
-                            accumulatedUpDrag = (accumulatedUpDrag - dragAmount).coerceIn(0f, 360f)
-                            onDragUpProgress((accumulatedUpDrag / 220f).coerceIn(0f, 1f))
-                            change.consume()
-                        }
-                    },
-                    onDragEnd = {
-                        val shouldOpen = accumulatedUpDrag > 75f
-                        accumulatedUpDrag = 0f
-                        onDragUpReleased(shouldOpen)
-                    },
-                    onDragCancel = {
-                        accumulatedUpDrag = 0f
-                        onDragUpReleased(false)
-                    },
-                )
-            }
             .testTag("mini_player_console"),
     ) {
         val isLargeTablet = maxWidth >= 840.dp
@@ -111,11 +69,11 @@ fun MiniPlayer(
             else -> 12.dp
         }
         val verticalPadding = when {
-            isPhoneLandscape -> 4.dp
-            isCarMode && spec.heightDp < 520f -> 6.dp
-            isCarMode -> 10.dp
-            isNarrowPhone -> 6.dp
-            else -> 8.dp
+            isPhoneLandscape -> 5.dp
+            isCarMode && spec.heightDp < 520f -> 7.dp
+            isCarMode -> 11.dp
+            isNarrowPhone -> 8.dp
+            else -> 10.dp
         }
         val playButtonSize = when {
             isCarMode -> if (spec.heightDp < 520f) 58.dp else 72.dp
@@ -124,14 +82,19 @@ fun MiniPlayer(
             isTablet -> 64.dp
             else -> 56.dp
         }
-        val controlSpacing = when {
-            isCarMode -> if (maxWidth >= 900.dp) 44.dp else 28.dp
-            isPhoneLandscape -> 20.dp
-            isLargeTablet -> 44.dp
-            isTablet -> 30.dp
-            maxWidth < 370.dp -> 6.dp
-            else -> 10.dp
+        val desiredSpacing = when {
+            isCarMode -> if (maxWidth >= 900.dp) 56.dp else 38.dp
+            isPhoneLandscape -> 36.dp
+            isLargeTablet -> 56.dp
+            isTablet -> 42.dp
+            maxWidth >= 400.dp -> 22.dp
+            else -> 14.dp
         }
+        // Guarantee symmetrical spacing fits comfortably inside any viewport width
+        val innerWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(240.dp)
+        val maxSafeSpacing = ((innerWidth - (200.dp + playButtonSize)) / 4f).coerceAtLeast(4.dp)
+        val controlSpacing = minOf(desiredSpacing, maxSafeSpacing)
+
         val skipIconSize = when {
             isCarMode -> if (spec.heightDp < 520f) 34.dp else 40.dp
             isPhoneLandscape -> 28.dp
@@ -146,8 +109,8 @@ fun MiniPlayer(
         }
         val progressWidthFraction = when {
             isCarMode -> 0.92f
-            isLargeTablet -> 0.86f
-            isTablet -> 0.90f
+            isLargeTablet -> 0.88f
+            isTablet -> 0.92f
             else -> 1f
         }
 
@@ -157,7 +120,7 @@ fun MiniPlayer(
                 .padding(horizontal = horizontalPadding, vertical = verticalPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Wide minimalist progress bar above playback controls
+            // Wide minimalist progress bar with elapsed and total duration
             PlaybackProgressBar(
                 positionMs = positionMs,
                 durationMs = playbackState.durationMs,
@@ -166,11 +129,12 @@ fun MiniPlayer(
                 modifier = Modifier.fillMaxWidth(progressWidthFraction),
             )
 
-            Spacer(modifier = Modifier.height(if (isPhoneLandscape) 0.dp else 2.dp))
+            Spacer(modifier = Modifier.height(if (isPhoneLandscape) 1.dp else 3.dp))
 
-            // Symmetric centered 5-button controls (+ far-right Queue on wide widths where zero overlap exists)
+            // Symmetric centered 5-button transport controls (Play/Pause dead-center across full screen)
             Box(
                 modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
             ) {
                 PlaybackControls(
                     isPlaying = playbackState.isPlaying,
@@ -185,69 +149,6 @@ fun MiniPlayer(
                     spacing = controlSpacing,
                     skipIconSize = skipIconSize,
                     secondaryIconSize = secondaryIconSize,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-
-                if (!isNarrowPhone) {
-                    IconButton(
-                        onClick = onOpenQueue,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(48.dp)
-                            .testTag("mini_player_queue_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "Abrir cola de reproducción",
-                            tint = AureonColors.TextPrimary.copy(alpha = 0.88f),
-                            modifier = Modifier.size(if (isCarMode) 28.dp else 26.dp),
-                        )
-                    }
-                }
-            }
-
-            if (isNarrowPhone) {
-                // Dedicated compact footer strip on narrow portrait phones: centered drag handle + non-overlapping Queue button
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .width(44.dp)
-                            .height(3.5.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(AureonColors.TextSecondary.copy(alpha = 0.45f))
-                            .testTag("mini_player_drag_handle"),
-                    )
-
-                    IconButton(
-                        onClick = onOpenQueue,
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(48.dp)
-                            .testTag("mini_player_queue_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "Abrir cola de reproducción",
-                            tint = AureonColors.TextPrimary.copy(alpha = 0.88f),
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-            } else if (!isPhoneLandscape) {
-                // Subtle horizontal drag handle centered underneath Play/Pause
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .width(44.dp)
-                        .height(3.5.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(AureonColors.TextSecondary.copy(alpha = 0.45f))
-                        .testTag("mini_player_drag_handle"),
                 )
             }
         }

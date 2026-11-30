@@ -39,11 +39,12 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.LocalParking
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,39 +76,33 @@ import com.example.model.Album
 import com.example.model.AlbumColorPalette
 import com.example.model.LibraryCategory
 import com.example.model.PlaybackState
-import com.example.model.SidebarPreferences
-import com.example.model.SidebarSection
 import com.example.navigation.AppShell
 import com.example.ui.components.ArtworkImage
-import com.example.ui.components.AureonLogo
 import com.example.ui.theme.AureonColors
 import com.example.ui.theme.DesignTokens
 import com.example.ui.theme.LocalAureonColors
 import com.example.utilities.Formatters
 import com.example.viewmodel.LibraryUiState
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /**
  * Panoramic native Android head-unit layout (1024x600, 1280x720, 1280x480, 1920x720, 1920x1080).
  *
- * Safety-by-default design:
- * - Never assumes the vehicle is parked on generic Android head units (no GPS/location required).
- * - Starts in Driving-Safe Simplified Mode with oversized tactile targets (>= 56dp), high contrast,
- *   large 1:1 album cover, simple Previous/Next album stepping, Favorites shortcut, and full-width MiniPlayer.
- * - Offers an explicit parked confirmation dialog that unlocks full panoramic vinyl-carousel exploration
- *   and advanced settings while sharing the exact same ViewModel and ExoPlayer session.
+ * Safety-by-default & unified top-navigation design:
+ * - ZERO sidebars, ZERO navigation drawers, and ZERO app bottom navigation bars.
+ * - Starts in Driving-Safe Simplified Mode with oversized tactile targets (>= 52dp), high contrast,
+ *   large 1:1 album cover, simple Previous/Next album stepping, and full-width MiniPlayer.
+ * - Parked Mode unlocks the full vinyl carousel and the unified customizable top navigation bar.
  */
 @Composable
 fun NativeCarLayout(
     libraryState: LibraryUiState,
     playbackState: PlaybackState,
-    activeSection: SidebarSection,
     activeCategory: LibraryCategory,
-    sidebarPreferences: SidebarPreferences,
+    isSearchOpen: Boolean,
     carouselPosition: Animatable<Float, *>,
-    onSelectSection: (SidebarSection) -> Unit,
     onSelectCategory: (LibraryCategory) -> Unit,
+    onOpenSearch: () -> Unit,
     onStepAlbumConfirmed: (Album, Int) -> Unit,
     onToggleFavoriteTrack: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -123,56 +118,42 @@ fun NativeCarLayout(
     // Always default to driving-safe simplified mode; parked exploration requires explicit confirmation
     var isParkedUnlocked by rememberSaveable { mutableStateOf(false) }
     var showParkedConfirmDialog by remember { mutableStateOf(false) }
-    var pendingSectionAfterUnlock by remember { mutableStateOf<SidebarSection?>(null) }
+    var pendingOpenSearchAfterUnlock by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = isParkedUnlocked && activeSection != SidebarSection.LIBRARY) {
-        onSelectSection(SidebarSection.LIBRARY)
+    BackHandler(enabled = isParkedUnlocked && (isSearchOpen || activeCategory != LibraryCategory.ALBUMS)) {
+        onSelectCategory(LibraryCategory.ALBUMS)
     }
 
     if (isParkedUnlocked) {
-        // Parked panoramic mode: full vinyl carousel + customizable navigation + prominent return to driving mode
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(extended.canvasBackground)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .testTag("native_car_parked_layout"),
-        ) {
-            CarSafetyBanner(
-                isParkedUnlocked = true,
-                isCompactHeight = spec.isCompactHeight,
-                onToggleDrivingMode = {
-                    isParkedUnlocked = false
-                    if (activeSection != SidebarSection.LIBRARY) {
-                        onSelectSection(SidebarSection.LIBRARY)
-                    }
-                },
-                onRequestParkedUnlock = {},
-                onOpenSettings = { onSelectSection(SidebarSection.SETTINGS) },
-                onOpenFavorites = {
-                    onSelectCategory(LibraryCategory.FAVORITES)
-                },
-                onOpenQueue = onOpenQueue,
-                showQuickNav = false,
-            )
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                AppShell(
-                    activeSection = activeSection,
-                    sidebarPreferences = sidebarPreferences,
-                    onSelectSection = onSelectSection,
-                    topBar = topBar,
-                    miniPlayer = miniPlayer,
-                    content = fullParkedContent,
-                    applySafeDrawingInsets = false,
+        // Parked panoramic mode: full vinyl carousel + unified customizable top navigation bar
+        AppShell(
+            topBar = topBar,
+            miniPlayer = miniPlayer,
+            content = fullParkedContent,
+            trailingHeaderAction = {
+                CarActionPill(
+                    icon = Icons.Rounded.DirectionsCar,
+                    label = stringResource(R.string.car_mode_driving_label),
+                    height = if (spec.isCompactHeight) 44.dp else 48.dp,
+                    highlighted = false,
+                    onClick = {
+                        isParkedUnlocked = false
+                        if (isSearchOpen || activeCategory != LibraryCategory.ALBUMS) {
+                            onSelectCategory(LibraryCategory.ALBUMS)
+                        }
+                    },
+                    testTag = "car_safety_mode_toggle",
                 )
-            }
-        }
+            },
+            modifier = modifier.testTag("native_car_parked_layout"),
+        )
     } else {
-        // Driving-safe panoramic simplified mode
+        // Driving-safe panoramic simplified mode (ZERO sidebars or drawers)
         val currentAlbum = remember(playbackState.playingAlbumId, libraryState.albums, libraryState.selectedAlbumIndex) {
             libraryState.albums.firstOrNull { it.id == playbackState.playingAlbumId }
-                ?: libraryState.albums.getOrNull(libraryState.selectedAlbumIndex.coerceIn(0, (libraryState.albums.size - 1).coerceAtLeast(0)))
+                ?: libraryState.albums.getOrNull(
+                    libraryState.selectedAlbumIndex.coerceIn(0, (libraryState.albums.size - 1).coerceAtLeast(0))
+                )
         }
         val activeIndex = remember(currentAlbum?.id, libraryState.albums) {
             val idx = if (currentAlbum != null) libraryState.albums.indexOfFirst { it.id == currentAlbum.id } else 0
@@ -198,28 +179,24 @@ fun NativeCarLayout(
                     )
                 }
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = if (isUltraLowHeight) 14.dp else 20.dp, vertical = if (isUltraLowHeight) 6.dp else 10.dp)
+                .padding(
+                    horizontal = if (isUltraLowHeight) 14.dp else 20.dp,
+                    vertical = if (isUltraLowHeight) 6.dp else 10.dp,
+                )
                 .testTag("native_car_driving_layout"),
             verticalArrangement = Arrangement.spacedBy(if (isUltraLowHeight) 6.dp else 10.dp),
         ) {
-            CarSafetyBanner(
-                isParkedUnlocked = false,
+            CarDrivingHeaderBar(
                 isCompactHeight = isUltraLowHeight,
-                onToggleDrivingMode = {},
+                onRequestSearch = {
+                    pendingOpenSearchAfterUnlock = true
+                    showParkedConfirmDialog = true
+                },
                 onRequestParkedUnlock = {
-                    pendingSectionAfterUnlock = null
-                    showParkedConfirmDialog = true
-                },
-                onOpenSettings = {
-                    pendingSectionAfterUnlock = SidebarSection.SETTINGS
-                    showParkedConfirmDialog = true
-                },
-                onOpenFavorites = {
-                    pendingSectionAfterUnlock = SidebarSection.FAVORITES
+                    pendingOpenSearchAfterUnlock = false
                     showParkedConfirmDialog = true
                 },
                 onOpenQueue = onOpenQueue,
-                showQuickNav = true,
             )
 
             // Panoramic Now-Playing + Oversized Album Stepper
@@ -253,7 +230,7 @@ fun NativeCarLayout(
                 },
                 onToggleFavorite = onToggleFavoriteTrack,
                 onUnlockExplore = {
-                    pendingSectionAfterUnlock = SidebarSection.LIBRARY
+                    pendingOpenSearchAfterUnlock = false
                     showParkedConfirmDialog = true
                 },
                 modifier = Modifier
@@ -270,7 +247,7 @@ fun NativeCarLayout(
         AlertDialog(
             onDismissRequest = {
                 showParkedConfirmDialog = false
-                pendingSectionAfterUnlock = null
+                pendingOpenSearchAfterUnlock = false
             },
             containerColor = AureonColors.ContainerSurface,
             icon = {
@@ -300,10 +277,12 @@ fun NativeCarLayout(
                     onClick = {
                         isParkedUnlocked = true
                         showParkedConfirmDialog = false
-                        pendingSectionAfterUnlock?.let { target ->
-                            onSelectSection(target)
+                        if (pendingOpenSearchAfterUnlock) {
+                            onOpenSearch()
+                        } else {
+                            onSelectCategory(LibraryCategory.ALBUMS)
                         }
-                        pendingSectionAfterUnlock = null
+                        pendingOpenSearchAfterUnlock = false
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = extended.dynamicAccent,
@@ -320,7 +299,7 @@ fun NativeCarLayout(
                 TextButton(
                     onClick = {
                         showParkedConfirmDialog = false
-                        pendingSectionAfterUnlock = null
+                        pendingOpenSearchAfterUnlock = false
                     },
                     modifier = Modifier.minimumInteractiveComponentSize(),
                 ) {
@@ -332,36 +311,37 @@ fun NativeCarLayout(
 }
 
 @Composable
-private fun CarSafetyBanner(
-    isParkedUnlocked: Boolean,
+private fun CarDrivingHeaderBar(
     isCompactHeight: Boolean,
-    onToggleDrivingMode: () -> Unit,
+    onRequestSearch: () -> Unit,
     onRequestParkedUnlock: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenFavorites: () -> Unit,
     onOpenQueue: () -> Unit,
-    showQuickNav: Boolean,
 ) {
-    val extended = LocalAureonColors.current
     val pillHeight = if (isCompactHeight) 48.dp else 52.dp
 
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (isParkedUnlocked) 14.dp else 0.dp, vertical = if (isParkedUnlocked) 6.dp else 0.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Static non-interactive AUREON brand identity + mode indicator
+        // Fixed top-left minimalist Search button + driving mode status
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AureonLogo(
-                size = if (isCompactHeight) 26.dp else 30.dp,
-                color = AureonColors.TextPrimary,
-                modifier = Modifier.testTag("car_static_logo"),
-            )
+            IconButton(
+                onClick = onRequestSearch,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("top_search_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.cd_open_search),
+                    tint = AureonColors.TextPrimary,
+                    modifier = Modifier.size(if (isCompactHeight) 24.dp else 26.dp),
+                )
+            }
             Column {
                 Text(
                     text = "AUREON Hi-Fi",
@@ -371,11 +351,7 @@ private fun CarSafetyBanner(
                 )
                 if (!isCompactHeight) {
                     Text(
-                        text = if (isParkedUnlocked) {
-                            stringResource(R.string.car_mode_parked_label)
-                        } else {
-                            stringResource(R.string.car_mode_driving_hint)
-                        },
+                        text = stringResource(R.string.car_mode_driving_hint),
                         color = AureonColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
@@ -390,37 +366,20 @@ private fun CarSafetyBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (showQuickNav) {
-                CarActionPill(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    label = "Cola",
-                    height = pillHeight,
-                    highlighted = false,
-                    onClick = onOpenQueue,
-                    testTag = "car_quick_queue_button",
-                )
-                CarActionPill(
-                    icon = Icons.Rounded.Settings,
-                    label = "Ajustes",
-                    height = pillHeight,
-                    highlighted = false,
-                    onClick = onOpenSettings,
-                    testTag = "car_quick_settings_button",
-                )
-            }
-
             CarActionPill(
-                icon = if (isParkedUnlocked) Icons.Rounded.DirectionsCar else Icons.Rounded.LocalParking,
-                label = if (isParkedUnlocked) {
-                    stringResource(R.string.car_mode_driving_label)
-                } else {
-                    "Explorar"
-                },
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                label = "Cola",
                 height = pillHeight,
-                highlighted = !isParkedUnlocked,
-                onClick = {
-                    if (isParkedUnlocked) onToggleDrivingMode() else onRequestParkedUnlock()
-                },
+                highlighted = false,
+                onClick = onOpenQueue,
+                testTag = "car_quick_queue_button",
+            )
+            CarActionPill(
+                icon = Icons.Rounded.LocalParking,
+                label = "Explorar",
+                height = pillHeight,
+                highlighted = true,
+                onClick = onRequestParkedUnlock,
                 testTag = "car_safety_mode_toggle",
             )
         }
@@ -587,7 +546,7 @@ private fun CarDrivingHeroPanel(
                 )
             }
 
-            // Large single-tap album steppers + favorite toggle (>= 56dp height for automotive touch)
+            // Large single-tap album steppers + favorite toggle (>= 52dp height for automotive touch)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

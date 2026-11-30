@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,8 +48,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +101,6 @@ fun NowPlayingScreen(
     val activeMeta = playbackState.activeAudioFormat ?: track?.audioMetadata
     val formatBadge = activeMeta?.buildTechnicalBadge()
     var showLyrics by remember { mutableStateOf(false) }
-    var dragDownOffsetPx by remember { mutableFloatStateOf(0f) }
 
     val vibrant = Color(palette.vibrantArgb)
     val darkTint = Color(palette.darkArgb)
@@ -113,9 +108,6 @@ fun NowPlayingScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                translationY = dragDownOffsetPx
-            }
             .background(extended.canvasBackground)
             .drawBehind {
                 if (ambientGlowIntensity > 0.01f) {
@@ -132,32 +124,12 @@ fun NowPlayingScreen(
                     )
                 }
             }
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { dragDownOffsetPx = 0f },
-                    onVerticalDrag = { change, dragAmount ->
-                        if (dragAmount > 0f || dragDownOffsetPx > 0f) {
-                            dragDownOffsetPx = (dragDownOffsetPx + dragAmount).coerceAtLeast(0f)
-                            change.consume()
-                        }
-                    },
-                    onDragEnd = {
-                        if (dragDownOffsetPx > 140f) {
-                            onDismiss()
-                        }
-                        dragDownOffsetPx = 0f
-                    },
-                    onDragCancel = {
-                        dragDownOffsetPx = 0f
-                    },
-                )
-            }
             .safeDrawingPadding()
             .padding(horizontal = 28.dp, vertical = 16.dp)
             .testTag("now_playing_screen"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar with dismiss button & drag handle
+            // Top bar with explicit dismiss button (no vertical swipe gesture)
             Box(
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -175,15 +147,6 @@ fun NowPlayingScreen(
                         modifier = Modifier.size(30.dp),
                     )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .width(46.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(AureonColors.TextSecondary.copy(alpha = 0.45f))
-                )
 
                 Text(
                     text = "REPRODUCCIÓN EN CURSO",

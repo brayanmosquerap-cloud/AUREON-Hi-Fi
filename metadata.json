@@ -1,0 +1,6 @@
+{
+  "name": "AUREON Hi-Fi",
+  "description": "Reproductor musical audiófilo nativo para tablets Android con carrusel de lomos interactivo, motor Media3/ExoPlayer, ecualizador y biblioteca local sin conexión.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

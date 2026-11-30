@@ -1,0 +1,1540 @@
+# AUREON Hi-Fi — DESARROLLO DE REPRODUCTOR MUSICAL NATIVO PARA TABLETS ANDROID
+
+Actúa como un ingeniero senior de desarrollo Android, arquitecto de software, especialista en Kotlin, Jetpack Compose, procesamiento de audio digital, interfaces multimedia, animaciones de alto rendimiento y sistemas avanzados de gestos multitáctiles.
+
+Tu misión es desarrollar una aplicación Android nativa, completamente funcional, denominada AUREON Hi-Fi.
+
+Utiliza las imágenes adjuntas como referencias visuales obligatorias. Reproduce su concepto estructural, distribución, proporciones, colores y estilo visual, respetando todas las especificaciones de este documento.
+
+No generes únicamente una maqueta visual. Desarrolla una aplicación funcional, modular, escalable y preparada para instalarse en una tablet Android.
+
+# 1. REGLAS FUNDAMENTALES DEL PROYECTO
+
+- Desarrollar una aplicación Android nativa.
+- Utilizar Kotlin y Jetpack Compose.
+- No desarrollar una página web.
+- No utilizar React, HTML, CSS, WebView ni una arquitectura PWA.
+- Priorizar el funcionamiento sin conexión a Internet.
+- No requerir cuentas de usuario.
+- No requerir servidores externos.
+- No requerir claves API para la reproducción musical.
+- No incorporar publicidad.
+- No incorporar suscripciones.
+- No depender de Spotify ni de servicios de streaming.
+- Utilizar exclusivamente archivos musicales locales como fuente principal de reproducción.
+- Mantener toda la interfaz en español.
+- Optimizar especialmente para tablets Android en orientación horizontal.
+- Mantener una arquitectura limpia y preparada para futuras actualizaciones.
+
+La inteligencia artificial es una herramienta para desarrollar la aplicación, no una dependencia necesaria para utilizarla.
+
+# 2. ARQUITECTURA TECNOLÓGICA
+
+Utilizar versiones estables y compatibles entre sí de las siguientes tecnologías:
+
+- Kotlin.
+- Jetpack Compose.
+- Android Material 3 personalizado.
+- Android Media3 / ExoPlayer.
+- MediaSessionService.
+- Kotlin Coroutines.
+- StateFlow.
+- Android ViewModel.
+- Room Database.
+- Android DataStore.
+- Android MediaStore.
+- Storage Access Framework.
+- Coil para imágenes.
+- Android Palette para extracción de colores.
+- Compose Animation.
+- Compose Pointer Input.
+- Navigation Compose.
+
+Utilizar arquitectura MVVM con separación de responsabilidades.
+
+Organizar el código en módulos o paquetes correspondientes a:
+
+- UI.
+- Theme.
+- Components.
+- Navigation.
+- Gestures.
+- Animations.
+- Playback.
+- Audio.
+- Library.
+- Metadata.
+- Database.
+- Repository.
+- ViewModel.
+- Settings.
+- Utilities.
+
+Evitar concentrar toda la programación en un único archivo.
+
+Utilizar Gradle con dependencias compatibles y configuración de compilación válida.
+
+Establecer como compatibilidad inicial Android 10 o superior, siempre que las dependencias seleccionadas lo permitan.
+
+# 3. IDENTIDAD VISUAL
+
+Reproducir fielmente el concepto visual de las imágenes adjuntas.
+
+La estética debe ser:
+
+- Premium.
+- Audiófila.
+- Elegante.
+- Minimalista.
+- Cinematográfica.
+- Profesional.
+- Oscura.
+- Inmersiva.
+
+Paleta cromática:
+
+- Fondo AMOLED: #000000.
+- Fondo principal: #09090B.
+- Superficies secundarias: #141416.
+- Contenedores: #1C1C20.
+- Texto principal: #F5F5F5.
+- Texto secundario: #888890.
+- Elementos inactivos: #505057.
+- Color de acento: dinámico según la carátula del álbum.
+
+Utilizar tipografía moderna de alta legibilidad, iconografía lineal, esquinas suavemente redondeadas y sombras discretas.
+
+Evitar:
+
+- Efectos neón excesivos.
+- Estética gamer.
+- Degradados exagerados.
+- Bordes gruesos.
+- Exceso de tarjetas.
+- Contenedores innecesarios.
+- Elementos visuales que compitan con las carátulas.
+
+Las imágenes adjuntas son referencias de diseño. No utilizar las capturas completas como fondos ni simular componentes mediante imágenes estáticas.
+
+Todos los elementos deben ser componentes reales de Jetpack Compose.
+
+# 4. OPTIMIZACIÓN PARA TABLETS
+
+Diseñar prioritariamente para orientación horizontal.
+
+Relaciones de aspecto:
+
+- 16:10.
+- 16:9.
+- 4:3.
+
+Resolución de referencia visual:
+
+2560 × 1600 píxeles.
+
+No utilizar posiciones absolutas basadas en dicha resolución.
+
+Utilizar dimensiones adaptativas, dp, restricciones de tamaño y distribución responsiva.
+
+Compatibilidad visual con tablets de aproximadamente:
+
+- 8 pulgadas.
+- 10 pulgadas.
+- 11 pulgadas.
+- 12 pulgadas.
+- 13 pulgadas.
+- 14 pulgadas.
+
+Adaptar la cantidad de álbumes visibles al ancho disponible.
+
+Respetar las áreas seguras, barras del sistema y navegación gestual de Android.
+
+Mantener superficies táctiles adecuadas, preferentemente de al menos 48 dp.
+
+Implementar una adaptación funcional para orientación vertical sin comprometer el diseño horizontal principal.
+
+# 5. DISTRIBUCIÓN GENERAL DE LA PANTALLA PRINCIPAL
+
+La pantalla principal estará formada por cinco áreas:
+
+A. Barra lateral izquierda.
+
+B. Navegación superior por categorías.
+
+C. Carrusel horizontal de álbumes.
+
+D. Línea temporal interactiva.
+
+E. Consola inferior de reproducción.
+
+El carrusel central será el protagonista absoluto.
+
+Distribución vertical orientativa:
+
+- Navegación superior: 8 %.
+- Carrusel de álbumes: 68 %.
+- Línea temporal: 6 %.
+- Consola inferior: 18 %.
+
+Estas proporciones deberán adaptarse al tamaño real del dispositivo.
+
+No reducir innecesariamente el espacio central dedicado a las carátulas.
+
+# 6. NAVEGACIÓN SUPERIOR
+
+Implementar una barra superior horizontal con las siguientes categorías:
+
+- Canciones.
+- Álbumes.
+- Artistas.
+- Playlists.
+- Favoritos.
+
+La categoría Álbumes será la predeterminada.
+
+RESTRICCIÓN OBLIGATORIA:
+
+No mostrar contadores numéricos, cantidades ni insignias junto a los nombres de estas categorías.
+
+Ejemplos prohibidos:
+
+- Canciones 1284.
+- Álbumes 58.
+- Artistas 24.
+- Playlists 18.
+- Favoritos 126.
+
+Mostrar exclusivamente los nombres de las categorías.
+
+Resaltar la categoría activa mediante un fondo discreto o un cambio de color.
+
+Incluir en el extremo derecho un menú de ordenamiento:
+
+- Nombre del álbum.
+- Nombre del artista.
+- Año de lanzamiento.
+- Fecha de incorporación.
+- Orden ascendente.
+- Orden descendente.
+
+El ordenamiento debe funcionar realmente y actualizar el carrusel.
+
+Conservar la selección del álbum por su identificador único cuando se modifique el orden de la biblioteca.
+
+# 7. BARRA LATERAL IZQUIERDA
+
+Implementar una barra lateral vertical estrecha y minimalista.
+
+Incluir:
+
+- Logotipo de AUREON Hi-Fi.
+- Inicio.
+- Biblioteca.
+- Buscar.
+- Favoritos.
+- Carpetas musicales.
+- Configuración.
+
+Utilizar iconos consistentes y elegantes.
+
+Resaltar únicamente la sección activa.
+
+Cada icono debe ejecutar una acción real.
+
+La barra lateral debe ocupar el mínimo espacio necesario para mantener la ergonomía táctil.
+
+# 8. CARRUSEL DE ÁLBUMES — COMPONENTE PRINCIPAL
+
+Este componente representa la identidad fundamental de AUREON Hi-Fi.
+
+Desarrollar un carrusel personalizado denominado:
+
+AccordionAlbumCarousel.
+
+También puede describirse como Album Spine Carousel.
+
+No utilizar un carrusel convencional de imágenes del mismo tamaño.
+
+No utilizar una cuadrícula.
+
+No utilizar un HorizontalPager convencional como sustituto de la expansión dinámica.
+
+El componente debe simular una colección física de discos colocados uno al lado del otro.
+
+## Álbum seleccionado
+
+El álbum seleccionado deberá permanecer completamente expandido y centrado.
+
+Contendrá:
+
+- Carátula cuadrada de alta resolución.
+- Nombre del álbum.
+- Nombre del artista.
+- Año de publicación.
+- Cantidad de canciones del álbum.
+- Botón circular de reproducción.
+- Menú contextual.
+
+La carátula debe colocarse preferentemente en la parte superior y la información musical debajo.
+
+Mantener obligatoriamente la relación de aspecto 1:1 de la carátula.
+
+No deformar, estirar ni recortar innecesariamente la imagen.
+
+El fondo de la tarjeta debe utilizar colores extraídos de su propia carátula.
+
+## Álbumes no seleccionados
+
+Los álbumes vecinos permanecerán comprimidos formando columnas verticales estrechas.
+
+Cada columna incluirá:
+
+- Color predominante de la carátula.
+- Nombre del álbum en orientación vertical.
+- Nombre del artista en orientación vertical.
+- Miniatura cuadrada de la carátula en la parte inferior.
+- Esquinas suavemente redondeadas.
+
+Las columnas deben parecer lomos de discos físicos, no botones convencionales.
+
+Mantener separación uniforme entre ellas.
+
+Mostrar aproximadamente entre cinco y ocho álbumes a cada lado cuando el espacio disponible lo permita.
+
+Los álbumes deben permanecer alineados horizontalmente.
+
+# 9. MOTOR AVANZADO DE EXPANSIÓN Y COMPRESIÓN
+
+Esta sección tiene la máxima prioridad técnica.
+
+Implementar un motor personalizado de animaciones continuas mediante Jetpack Compose.
+
+El carrusel debe responder directamente al desplazamiento del dedo.
+
+Utilizar una posición lógica continua de selección denominada carouselPosition, expresada mediante un valor decimal.
+
+Ejemplo:
+
+- 3.0: álbum con índice 3 completamente seleccionado.
+- 3.25: transición inicial hacia el álbum 4.
+- 3.50: ambos álbumes parcialmente expandidos.
+- 3.75: álbum 4 próximo a su expansión completa.
+- 4.0: álbum 4 completamente seleccionado.
+
+Calcular el factor de expansión de cada álbum en función de su distancia respecto a carouselPosition.
+
+Como modelo orientativo:
+
+expansionFactor = clamp(1 - abs(albumIndex - carouselPosition), 0, 1)
+
+Calcular la anchura dinámica:
+
+albumWidth = collapsedWidth + (expandedWidth - collapsedWidth) × expansionFactor
+
+Utilizar esta interpolación como base, ajustándola para obtener una experiencia visual fluida.
+
+Valores orientativos adaptativos:
+
+- Anchura comprimida: 40 a 64 dp.
+- Anchura expandida: determinada por la altura disponible y la proporción cuadrada de la carátula.
+- Separación entre álbumes: 4 a 8 dp.
+- Radio de esquinas: 10 a 16 dp.
+
+No utilizar estos valores como dimensiones rígidas para todos los dispositivos.
+
+La suma de las expansiones debe mantenerse equilibrada durante la transición entre dos álbumes.
+
+## Comportamiento durante el desplazamiento
+
+Mientras el usuario arrastra el dedo:
+
+- El álbum actual debe comprimirse progresivamente.
+- El siguiente álbum debe expandirse simultáneamente.
+- Los álbumes laterales deben redistribuirse suavemente.
+- La carátula anterior debe reducir su presencia visual.
+- La nueva carátula debe aparecer progresivamente.
+- Los textos deben realizar transiciones de opacidad.
+- El fondo cromático debe cambiar gradualmente.
+- El movimiento debe seguir la posición real del dedo.
+
+La transición no debe esperar a que el usuario termine el gesto para comenzar.
+
+No realizar cambios bruscos mediante sustitución instantánea de tarjetas.
+
+No utilizar una simple animación de entrada y salida entre imágenes.
+
+## Implementación del posicionamiento
+
+Utilizar un Layout personalizado de Jetpack Compose o una solución equivalente que permita calcular dinámicamente:
+
+- Anchura individual de cada álbum.
+- Posición horizontal.
+- Desplazamiento acumulado.
+- Centro visual.
+- Factor de expansión.
+- Opacidad de textos.
+- Visibilidad de carátulas.
+- Área táctil.
+
+La selección debe quedar centrada respecto al área útil del carrusel.
+
+Durante una transición, interpolar también las posiciones centrales de ambos álbumes para mantener la continuidad visual.
+
+Evitar desplazamientos inesperados del conjunto causados por cambios de tamaño.
+
+# 10. FÍSICA DEL DESPLAZAMIENTO
+
+Implementar desplazamiento natural mediante:
+
+- Arrastre continuo.
+- Detección de velocidad.
+- Inercia.
+- Desaceleración.
+- Ajuste automático al centro.
+- Animaciones elásticas discretas.
+- Interrupción inmediata de animaciones al comenzar un nuevo gesto.
+
+Utilizar herramientas compatibles de Jetpack Compose, como:
+
+- Animatable.
+- VelocityTracker.
+- PointerInput.
+- DecayAnimationSpec.
+- Spring Animation.
+- Tween Animation.
+
+Al finalizar el gesto:
+
+1. Calcular la velocidad.
+2. Estimar la posición de destino.
+3. Limitar el destino a los álbumes disponibles.
+4. Seleccionar el índice apropiado.
+5. Animar suavemente hasta la posición final.
+6. Centrar perfectamente el álbum seleccionado.
+
+Un movimiento lento debe permitir seleccionar el álbum más cercano.
+
+Un movimiento rápido debe permitir recorrer varios álbumes.
+
+No desplazar automáticamente una cantidad excesiva de álbumes mediante gestos pequeños.
+
+Permitir ajustar la sensibilidad y la intensidad de inercia desde Configuración.
+
+Utilizar una duración orientativa de 250 a 400 ms para el centrado automático, adaptándola según la distancia y velocidad del desplazamiento.
+
+Mantener una experiencia natural a 60 FPS o superior cuando el hardware lo permita.
+
+No utilizar animaciones innecesariamente pesadas.
+
+# 11. SISTEMA AVANZADO DE GESTOS
+
+Implementar un sistema táctil funcional y no únicamente decorativo.
+
+## Gesto horizontal lento
+
+Permite explorar los álbumes con precisión.
+
+La expansión y compresión deben seguir directamente el movimiento del dedo.
+
+## Gesto horizontal rápido
+
+Permite recorrer varios álbumes mediante desplazamiento inercial.
+
+## Pulsación sobre álbum lateral
+
+Centrar y expandir automáticamente el álbum pulsado.
+
+No iniciar su reproducción.
+
+## Pulsación sobre álbum central
+
+Abrir el detalle del álbum y mostrar sus canciones.
+
+## Pulsación prolongada
+
+Mostrar un menú contextual:
+
+- Reproducir álbum.
+- Reproducir aleatoriamente.
+- Añadir a favoritos.
+- Añadir a la cola.
+- Añadir a playlist.
+- Información del álbum.
+
+## Deslizamiento hacia arriba
+
+Al realizar este gesto sobre la consola inferior, abrir el reproductor a pantalla completa.
+
+La transición debe seguir progresivamente el movimiento del dedo.
+
+## Deslizamiento hacia abajo
+
+Desde el reproductor completo, regresar a la biblioteca.
+
+## Gesto multitáctil de separación
+
+Ampliar la carátula central utilizando dos dedos.
+
+## Gesto multitáctil de unión
+
+Cerrar la ampliación y regresar al carrusel.
+
+## Arrastre de línea temporal
+
+Navegar rápidamente entre los álbumes.
+
+## Arrastre de barra de progreso
+
+Cambiar realmente la posición temporal de reproducción.
+
+## Resolución de conflictos
+
+Implementar detección de umbral de movimiento y dirección predominante.
+
+Diferenciar correctamente:
+
+- Pulsación.
+- Pulsación prolongada.
+- Arrastre horizontal.
+- Arrastre vertical.
+- Desplazamiento inercial.
+- Gesto multitáctil.
+
+No ejecutar una pulsación accidental al finalizar un arrastre.
+
+El gesto de ampliación no debe provocar desplazamiento horizontal involuntario.
+
+Incluir retroalimentación háptica discreta y configurable en los cambios de selección confirmados.
+
+# 12. INDEPENDENCIA ENTRE NAVEGACIÓN Y REPRODUCCIÓN
+
+Separar obligatoriamente los estados:
+
+- selectedAlbumId.
+- carouselPosition.
+- playingAlbumId.
+- currentTrackId.
+- playbackQueue.
+- playbackState.
+- playbackPosition.
+
+El álbum seleccionado visualmente no necesariamente será el álbum actualmente en reproducción.
+
+Ejemplo obligatorio:
+
+La canción Starboy se está reproduciendo.
+
+El usuario desliza el carrusel y selecciona Dawn FM.
+
+Resultado esperado:
+
+- Dawn FM aparece expandido.
+- Starboy se comprime como álbum lateral.
+- La canción Starboy continúa reproduciéndose.
+- La consola inferior sigue mostrando Starboy.
+- La cola de reproducción permanece intacta.
+- El progreso de la canción continúa normalmente.
+
+Solo iniciar una nueva reproducción mediante una acción explícita:
+
+- Pulsar Reproducir álbum.
+- Seleccionar una canción.
+- Pulsar Reproducción aleatoria.
+- Seleccionar un elemento de la cola.
+
+Nunca cambiar automáticamente de canción cuando cambia el álbum seleccionado.
+
+# 13. LÍNEA TEMPORAL INTERACTIVA
+
+Implementar un componente denominado AlbumTimeline.
+
+Ubicarlo debajo del carrusel.
+
+Representar la biblioteca mediante pequeñas marcas verticales, inspiradas en una escala de precisión de equipos de audio.
+
+Características:
+
+- Cada marca o agrupación de marcas representa posiciones de la biblioteca.
+- La posición seleccionada debe destacarse.
+- Las marcas cercanas pueden aumentar progresivamente su altura.
+- Mostrar años cuando la biblioteca esté ordenada cronológicamente.
+- Adaptar las etiquetas según el criterio de ordenamiento.
+- Permitir navegación mediante pulsación.
+- Permitir navegación mediante arrastre.
+- Mantener sincronización bidireccional con el carrusel.
+
+Cuando el usuario desplace la línea temporal, el carrusel debe responder inmediatamente.
+
+Cuando el usuario desplace el carrusel, la línea temporal debe actualizarse.
+
+Evitar bucles de actualización entre ambos componentes.
+
+Optimizar para bibliotecas de cientos o miles de álbumes sin saturar visualmente la pantalla.
+
+# 14. CONSOLA INFERIOR DE REPRODUCCIÓN
+
+Implementar un componente persistente denominado MiniPlayer.
+
+Debe permanecer visible mientras el usuario navega entre categorías, álbumes, artistas, favoritos y playlists.
+
+El diseño deberá respetar la última imagen de referencia.
+
+Crear una consola:
+
+- Amplia horizontalmente.
+- Compacta verticalmente.
+- Simétrica.
+- Elegante.
+- Ergonómica.
+- Premium.
+
+RESTRICCIÓN ABSOLUTA:
+
+Eliminar completamente el control de volumen en toda la aplicación.
+
+No incorporar:
+
+- Botón de volumen.
+- Icono de altavoz para ajustar volumen.
+- Deslizador de volumen.
+- Porcentaje de volumen.
+- Control de volumen maestro.
+- Menú emergente de volumen.
+
+El volumen será controlado mediante los botones físicos de la tablet y el sistema Android.
+
+## Sector izquierdo
+
+Incluir:
+
+- Miniatura de la carátula de la canción actual.
+- Título de la canción.
+- Nombre del artista.
+- Botón de favoritos.
+
+Al pulsar la miniatura o los metadatos, abrir el reproductor completo.
+
+## Sector central
+
+Distribuir ampliamente cinco controles:
+
+1. Reproducción aleatoria.
+2. Canción anterior.
+3. Reproducir/Pausar.
+4. Canción siguiente.
+5. Repetición.
+
+El botón Reproducir/Pausar debe permanecer perfectamente centrado respecto a toda la pantalla.
+
+No centrarlo únicamente dentro del espacio sobrante de los demás componentes.
+
+Utilizar restricciones de posicionamiento que garanticen la simetría independientemente de la longitud del título de la canción.
+
+Dimensiones orientativas:
+
+- Reproducir/Pausar: botón circular de 64 dp.
+- Canción anterior y siguiente: iconos de 30 a 36 dp.
+- Aleatorio y repetición: iconos de 24 a 28 dp.
+- Superficies táctiles de al menos 48 dp.
+- Separaciones horizontales amplias y equilibradas.
+
+No encapsular individualmente cada icono dentro de una cápsula.
+
+Utilizar colores discretos para indicar estados activos e inactivos.
+
+Todos los controles deben funcionar realmente.
+
+## Barra de progreso
+
+Incorporar una barra horizontal amplia que muestre:
+
+- Tiempo transcurrido.
+- Posición actual.
+- Duración total.
+- Indicador de arrastre.
+
+La barra debe ser visualmente delgada, pero con una superficie táctil amplia.
+
+Actualizar el progreso durante la reproducción.
+
+Durante el arrastre, mostrar la posición temporal seleccionada.
+
+Ejecutar seekTo sobre el motor de audio.
+
+Evitar saltos visuales mientras el usuario manipula el progreso.
+
+## Sector derecho
+
+Incluir:
+
+- Formato real del archivo musical.
+- Información técnica disponible.
+- Acceso a la cola de reproducción.
+
+Ejemplos:
+
+- FLAC · 24 bit.
+- WAV · 96 kHz.
+- MP3 · 320 kbps.
+
+No inventar información técnica.
+
+Si un dato no está disponible, omitirlo o indicar que no está disponible.
+
+## Indicador de expansión
+
+Incluir un pequeño indicador horizontal que invite a deslizar hacia arriba.
+
+La consola debe permanecer compacta para conservar el protagonismo del carrusel.
+
+# 15. MOTOR DE REPRODUCCIÓN MUSICAL
+
+Implementar Android Media3 / ExoPlayer como motor principal.
+
+Crear un servicio de reproducción persistente mediante MediaSessionService.
+
+Utilizar MediaController para conectar la interfaz de usuario con el servicio.
+
+Implementar:
+
+- Reproducir.
+- Pausar.
+- Reanudar.
+- Canción anterior.
+- Canción siguiente.
+- Búsqueda temporal.
+- Reproducción de álbum completo.
+- Reproducción aleatoria.
+- Repetición desactivada.
+- Repetición de una canción.
+- Repetición de toda la cola.
+- Cola de reproducción.
+- Reordenamiento de cola.
+- Eliminación de elementos de la cola.
+- Añadir canciones a continuación.
+- Reproducción en segundo plano.
+
+Gestionar correctamente:
+
+- Audio Focus.
+- Interrupciones del sistema.
+- Desconexión de auriculares.
+- Cambios de salida de audio.
+- Bluetooth.
+- Controles multimedia del sistema.
+- Notificaciones multimedia.
+- Bloqueo de pantalla.
+- Ciclo de vida de Android.
+- Destrucción y restauración de la actividad.
+
+La reproducción debe continuar cuando:
+
+- Se apaga la pantalla.
+- Se minimiza la aplicación.
+- Se navega entre álbumes.
+- Se cambia de categoría.
+- Se abre Configuración.
+
+No crear una nueva instancia de ExoPlayer cada vez que se cambia de pantalla.
+
+Mantener una única sesión activa de reproducción.
+
+# 16. FORMATOS DE AUDIO
+
+Proporcionar compatibilidad con los formatos que realmente admita el motor de reproducción y el dispositivo:
+
+- FLAC.
+- WAV.
+- MP3.
+- AAC.
+- M4A.
+- OGG.
+- OPUS.
+- ALAC, cuando exista soporte adecuado.
+
+Detectar formatos no compatibles.
+
+Mostrar mensajes comprensibles si un archivo no puede reproducirse.
+
+No bloquear ni cerrar la aplicación por archivos dañados.
+
+Mostrar información técnica disponible:
+
+- Códec.
+- Formato.
+- Bitrate.
+- Frecuencia de muestreo.
+- Profundidad de bits.
+- Canales.
+- Duración.
+- Tamaño del archivo.
+
+Diferenciar claramente las propiedades del archivo original de las propiedades reales de salida del dispositivo.
+
+No afirmar que la reproducción es bit-perfect, Hi-Res certificada o exclusiva mediante DAC USB sin haber implementado y verificado realmente esas capacidades.
+
+# 17. BIBLIOTECA MUSICAL LOCAL
+
+Utilizar Android MediaStore para detectar archivos musicales almacenados en la tablet.
+
+Implementar Storage Access Framework para permitir seleccionar carpetas y archivos manualmente cuando sea necesario.
+
+Solicitar únicamente los permisos requeridos según la versión de Android.
+
+Utilizar READ_MEDIA_AUDIO en las versiones correspondientes.
+
+Gestionar correctamente los permisos de versiones anteriores.
+
+No solicitar acceso general a todos los archivos si no es necesario.
+
+Implementar:
+
+- Escaneo inicial.
+- Escaneo manual.
+- Actualización de biblioteca.
+- Detección de nuevos archivos.
+- Detección de archivos eliminados.
+- Selección de carpetas.
+- Exclusión de carpetas.
+- Importación de canciones.
+- Organización por álbumes.
+- Organización por artistas.
+- Organización por géneros.
+- Organización por carpetas.
+
+Extraer metadatos disponibles:
+
+- Título.
+- Artista.
+- Artista del álbum.
+- Álbum.
+- Año.
+- Género.
+- Número de pista.
+- Número de disco.
+- Duración.
+- Carátula incrustada.
+
+Agrupar correctamente álbumes multidisco.
+
+Evitar agrupar incorrectamente álbumes diferentes que tengan el mismo nombre.
+
+Utilizar identificadores estables para canciones y álbumes.
+
+# 18. EXTRACCIÓN Y GESTIÓN DE CARÁTULAS
+
+Obtener carátulas mediante los metadatos de los archivos musicales y las fuentes locales disponibles.
+
+Orden de prioridad:
+
+1. Carátula incrustada en el archivo.
+2. Carátula asociada al álbum.
+3. Imagen local de la carpeta, cuando exista acceso autorizado.
+4. Carátula genérica elegante.
+
+Implementar:
+
+- Caché en memoria.
+- Caché en disco.
+- Carga asíncrona.
+- Miniaturas optimizadas.
+- Carátulas de alta resolución para el álbum seleccionado.
+- Manejo de imágenes dañadas.
+- Cancelación de cargas innecesarias.
+
+Utilizar Coil o una solución equivalente.
+
+No descargar automáticamente imágenes desde Internet.
+
+No utilizar carátulas aleatorias que no correspondan al álbum.
+
+No deformar las imágenes.
+
+# 19. MOTOR DE COLORES DINÁMICOS
+
+Utilizar Android Palette o un algoritmo compatible de extracción cromática.
+
+Extraer de cada carátula:
+
+- Color dominante.
+- Color secundario.
+- Color oscuro.
+- Color vibrante.
+- Color de texto con contraste adecuado.
+
+Aplicar estos colores a:
+
+- Fondo de la tarjeta expandida.
+- Lomos laterales.
+- Indicador de selección.
+- Barra de progreso.
+- Elementos activos.
+- Iluminación ambiental.
+
+Durante el desplazamiento entre álbumes, interpolar suavemente los colores de ambos.
+
+No ejecutar extracción cromática en cada fotograma.
+
+Calcular y almacenar previamente los colores de cada álbum.
+
+Mantener contraste suficiente para garantizar la legibilidad.
+
+Limitar la saturación y luminosidad para conservar la estética premium.
+
+# 20. REPRODUCTOR A PANTALLA COMPLETA
+
+Implementar una pantalla denominada NowPlayingScreen.
+
+Diseñarla especialmente para tablets horizontales.
+
+Distribución preferente:
+
+Sector izquierdo:
+
+- Carátula cuadrada de gran tamaño.
+- Iluminación ambiental suave.
+
+Sector derecho:
+
+- Título de la canción.
+- Artista.
+- Álbum.
+- Formato de audio.
+- Información técnica.
+- Barra de progreso.
+- Controles de reproducción.
+- Favoritos.
+- Acceso a letras.
+- Ecualizador.
+- Cola de reproducción.
+
+Los controles deben mantener el mismo orden:
+
+Aleatorio — Anterior — Reproducir/Pausar — Siguiente — Repetición.
+
+No incorporar controles de volumen.
+
+Implementar transición compartida de la carátula desde la consola inferior, cuando la versión de Compose utilizada lo permita.
+
+Permitir abrir mediante deslizamiento hacia arriba y cerrar mediante deslizamiento hacia abajo.
+
+La reproducción debe continuar sin interrupciones durante las transiciones.
+
+# 21. DETALLE DEL ÁLBUM
+
+Implementar AlbumDetailScreen.
+
+Mostrar:
+
+- Carátula grande.
+- Nombre del álbum.
+- Artista.
+- Año.
+- Género.
+- Cantidad de canciones.
+- Duración total.
+- Lista ordenada de pistas.
+- Duración de cada canción.
+- Indicador de reproducción actual.
+
+Incluir acciones funcionales:
+
+- Reproducir álbum.
+- Reproducción aleatoria.
+- Añadir a favoritos.
+- Añadir a cola.
+- Añadir a playlist.
+- Menú contextual por canción.
+
+Mantener continuidad visual y cromática con la tarjeta expandida del carrusel.
+
+Permitir regresar al carrusel conservando su posición anterior.
+
+# 22. COLA DE REPRODUCCIÓN
+
+Implementar un panel denominado PlaybackQueue.
+
+Debe permitir:
+
+- Visualizar la canción actual.
+- Visualizar las próximas canciones.
+- Reordenar canciones mediante arrastre.
+- Eliminar canciones.
+- Añadir canciones.
+- Reproducir una canción específica.
+- Limpiar la cola mediante confirmación.
+- Restaurar la cola cuando sea posible.
+
+Sincronizar todas las modificaciones con Media3.
+
+No crear una cola visual independiente que no corresponda a la reproducción real.
+
+# 23. FAVORITOS Y PLAYLISTS
+
+Utilizar Room Database para almacenar información persistente.
+
+Implementar:
+
+- Canciones favoritas.
+- Álbumes favoritos.
+- Creación de playlists.
+- Renombrar playlists.
+- Eliminar playlists mediante confirmación.
+- Añadir canciones.
+- Eliminar canciones.
+- Reordenar canciones mediante arrastre.
+- Reproducir playlists.
+- Reproducir playlists aleatoriamente.
+
+Conservar la información después de cerrar la aplicación.
+
+Gestionar archivos musicales eliminados o inaccesibles sin perder innecesariamente la estructura de las playlists.
+
+# 24. BUSCADOR MUSICAL
+
+Implementar un buscador funcional y rápido.
+
+Permitir búsqueda por:
+
+- Canción.
+- Álbum.
+- Artista.
+- Género.
+- Nombre del archivo.
+- Playlist.
+
+Actualizar resultados mientras el usuario escribe.
+
+Utilizar búsquedas eficientes y evitar bloquear el hilo principal.
+
+Permitir acceder directamente al álbum o reproducir una canción desde los resultados.
+
+# 25. ECUALIZADOR
+
+Diseñar una interfaz de ecualización profesional de diez bandas, siempre que pueda implementarse mediante un procesamiento real de audio.
+
+Frecuencias de referencia:
+
+- 31 Hz.
+- 62 Hz.
+- 125 Hz.
+- 250 Hz.
+- 500 Hz.
+- 1 kHz.
+- 2 kHz.
+- 4 kHz.
+- 8 kHz.
+- 16 kHz.
+
+Incluir:
+
+- Activar y desactivar.
+- Deslizadores verticales.
+- Ganancia en decibelios.
+- Perfiles preestablecidos.
+- Perfil personalizado.
+- Restaurar configuración.
+
+Perfiles:
+
+- Plano.
+- Rock.
+- Pop.
+- Jazz.
+- Electrónica.
+- Clásica.
+- Graves.
+- Vocal.
+- Personalizado.
+
+Utilizar un ecualizador real compatible con la sesión de audio.
+
+Si el ecualizador del dispositivo ofrece una cantidad diferente de bandas, adaptar dinámicamente la interfaz a las bandas reales.
+
+No simular diez bandas si el motor utilizado no puede procesarlas.
+
+Si se implementa DSP personalizado, verificar su compatibilidad y rendimiento antes de activarlo.
+
+No incorporar control de volumen maestro.
+
+Persistir las preferencias del ecualizador.
+
+# 26. FUNCIONES AVANZADAS DE AUDIO
+
+Preparar una arquitectura que permita incorporar progresivamente:
+
+- Reproducción gapless.
+- Normalización ReplayGain.
+- Crossfade.
+- Procesamiento DSP.
+- Balance de canales.
+- Soporte avanzado de DAC USB.
+- Información de salida de audio.
+
+Implementar únicamente las funciones que puedan verificarse realmente con el motor utilizado.
+
+No añadir botones decorativos para funciones inexistentes.
+
+Si una característica todavía no está implementada, ocultarla de la interfaz funcional o identificarla claramente como no disponible.
+
+No activar procesamiento que degrade innecesariamente la reproducción.
+
+# 27. LETRAS DE CANCIONES
+
+Implementar visualización de letras cuando estén disponibles localmente.
+
+Compatibilidad prevista:
+
+- Letras incrustadas.
+- Archivos LRC.
+- Letras sincronizadas temporalmente.
+- Letras sin sincronización.
+
+La letra sincronizada debe seguir la posición real de reproducción.
+
+No generar ni inventar letras.
+
+No depender de servicios externos para esta función.
+
+Mostrar un estado elegante cuando no existan letras disponibles.
+
+# 28. CONFIGURACIÓN
+
+Crear una pantalla SettingsScreen.
+
+## Apariencia
+
+- Tema AMOLED.
+- Tema oscuro.
+- Colores dinámicos.
+- Intensidad de iluminación ambiental.
+- Tamaño de carátulas.
+- Anchura de álbumes comprimidos.
+- Densidad del carrusel.
+- Tamaño de textos.
+
+## Gestos y navegación
+
+- Sensibilidad del arrastre.
+- Intensidad de inercia.
+- Velocidad de animación.
+- Retroalimentación háptica.
+- Ampliación multitáctil.
+- Reducción de movimiento.
+- Restaurar valores predeterminados.
+
+## Biblioteca
+
+- Seleccionar carpetas.
+- Excluir carpetas.
+- Escaneo manual.
+- Actualización de biblioteca.
+- Administración de caché.
+
+## Audio
+
+- Ecualizador.
+- Opciones de reproducción disponibles.
+- Información técnica del motor de audio.
+
+## Aplicación
+
+- Información de versión.
+- Restablecer configuración.
+- Información de almacenamiento.
+
+Utilizar Android DataStore para guardar las preferencias.
+
+Todas las opciones visibles deben ejecutar acciones reales.
+
+# 29. OPTIMIZACIÓN DEL RENDIMIENTO
+
+El carrusel debe funcionar fluidamente con bibliotecas extensas.
+
+Diseñar pensando en colecciones de:
+
+- 100 álbumes.
+- 500 álbumes.
+- 1000 álbumes.
+- 5000 álbumes o más.
+
+No crear simultáneamente todos los componentes visuales de la biblioteca.
+
+Implementar renderizado de una ventana limitada de álbumes visibles y próximos.
+
+Utilizar identificadores estables.
+
+Optimizar:
+
+- Recomposiciones de Jetpack Compose.
+- Medición y posicionamiento.
+- Carga de imágenes.
+- Extracción de colores.
+- Uso de memoria.
+- Consultas de base de datos.
+- Escaneo de archivos.
+- Cancelación de tareas asíncronas.
+
+Evitar:
+
+- Operaciones pesadas en el hilo principal.
+- Decodificación repetida de carátulas.
+- Actualización de toda la interfaz cada vez que cambia el progreso de audio.
+- Creación innecesaria de objetos durante cada fotograma.
+- Animaciones que provoquen pérdida significativa de rendimiento.
+- Pérdidas de memoria.
+
+Separar el estado del progreso musical del estado del carrusel.
+
+El movimiento del carrusel no debe afectar la estabilidad de la reproducción de audio.
+
+Objetivo: mantener una experiencia fluida a 60 FPS en dispositivos compatibles.
+
+Aprovechar frecuencias de actualización superiores cuando el hardware lo permita.
+
+# 30. COMPONENTES REUTILIZABLES
+
+Crear como mínimo los siguientes componentes:
+
+- AureonApp.
+- AureonTheme.
+- AppShell.
+- Sidebar.
+- CategoryNavigation.
+- AccordionAlbumCarousel.
+- AlbumSpine.
+- ExpandedAlbumCard.
+- AlbumTimeline.
+- MiniPlayer.
+- PlaybackControls.
+- PlaybackProgressBar.
+- NowPlayingScreen.
+- AlbumDetailScreen.
+- TrackList.
+- PlaybackQueue.
+- EqualizerScreen.
+- MusicLibraryScreen.
+- ArtistScreen.
+- PlaylistScreen.
+- FavoritesScreen.
+- SearchScreen.
+- FolderBrowser.
+- SettingsScreen.
+
+Separar cada componente según sus responsabilidades.
+
+Utilizar modelos de datos claros para:
+
+- Track.
+- Album.
+- Artist.
+- Playlist.
+- PlaybackState.
+- AudioMetadata.
+- AlbumColorPalette.
+- UserPreferences.
+
+# 31. ESTADOS DE LA INTERFAZ
+
+Implementar correctamente los estados:
+
+- Cargando.
+- Escaneando biblioteca.
+- Biblioteca vacía.
+- Biblioteca disponible.
+- Error de lectura.
+- Permiso denegado.
+- Archivo no disponible.
+- Reproduciendo.
+- Pausado.
+- Error de reproducción.
+- Álbum seleccionado.
+- Álbum comprimido.
+- Álbum expandido.
+- Álbum en transición.
+- Favorito activo.
+- Favorito inactivo.
+
+Cuando la biblioteca esté vacía, mostrar una pantalla elegante con una acción clara para importar música o seleccionar carpetas.
+
+No mantener álbumes ficticios como si pertenecieran al usuario.
+
+En modo de previsualización pueden utilizarse datos de demostración claramente diferenciados, sin mezclarlos con la biblioteca real.
+
+# 32. PROTECCIÓN DEL DISEÑO VISUAL
+
+Una vez implementada la pantalla principal, preservar su estructura visual durante las siguientes modificaciones.
+
+Considerar elementos protegidos:
+
+- Carrusel horizontal.
+- Expansión y compresión dinámica.
+- Carátula central cuadrada.
+- Lomos verticales.
+- Distribución general.
+- Consola inferior amplia.
+- Botón central de reproducción.
+- Ausencia de volumen.
+- Ausencia de contadores en la navegación superior.
+- Identidad AMOLED.
+- Colores adaptativos.
+
+No rediseñar automáticamente estos elementos al incorporar nuevas funcionalidades.
+
+No sustituir componentes personalizados por componentes genéricos de Material Design que cambien el concepto visual.
+
+Cuando una modificación técnica sea necesaria, conservar en lo posible la apariencia original.
+
+# 33. PRUEBAS OBLIGATORIAS DEL CARRUSEL
+
+Verificar los siguientes escenarios:
+
+PRUEBA 1:
+
+Pulsar un álbum lateral.
+
+Resultado: se centra y expande suavemente.
+
+PRUEBA 2:
+
+Arrastrar lentamente hacia la izquierda.
+
+Resultado: expansión y compresión simultáneas siguiendo el dedo.
+
+PRUEBA 3:
+
+Arrastrar lentamente hacia la derecha.
+
+Resultado: transición inversa fluida.
+
+PRUEBA 4:
+
+Deslizar rápidamente.
+
+Resultado: desplazamiento inercial y centrado automático.
+
+PRUEBA 5:
+
+Interrumpir una animación mediante un nuevo gesto.
+
+Resultado: la animación anterior se cancela y el nuevo gesto responde inmediatamente.
+
+PRUEBA 6:
+
+Llegar al primer o último álbum.
+
+Resultado: comportamiento controlado, sin índices inválidos ni cierres inesperados.
+
+PRUEBA 7:
+
+Cambiar de álbum mientras se reproduce una canción.
+
+Resultado: la música continúa sin interrupciones.
+
+PRUEBA 8:
+
+Ordenar nuevamente la biblioteca.
+
+Resultado: se conserva una selección válida y el estado de reproducción.
+
+PRUEBA 9:
+
+Utilizar dos dedos para ampliar una carátula.
+
+Resultado: ampliación sin activar accidentalmente el desplazamiento horizontal.
+
+PRUEBA 10:
+
+Navegar por una biblioteca extensa.
+
+Resultado: desplazamiento fluido y uso de memoria razonable.
+
+# 34. PRUEBAS OBLIGATORIAS DE AUDIO
+
+Verificar:
+
+- Reproducción real de archivos locales.
+- Pausa y reanudación.
+- Canción anterior y siguiente.
+- Repetición.
+- Reproducción aleatoria.
+- Posicionamiento temporal.
+- Cola de reproducción.
+- Reproducción con pantalla apagada.
+- Reproducción en segundo plano.
+- Controles multimedia del sistema.
+- Desconexión de auriculares.
+- Gestión de Audio Focus.
+- Persistencia de favoritos.
+- Persistencia de playlists.
+- Archivos no compatibles.
+- Archivos eliminados.
+- Permisos denegados.
+
+No declarar una función como implementada si únicamente existe su botón visual.
+
+# 35. ORDEN DE IMPLEMENTACIÓN
+
+Construir el proyecto progresivamente sin perder la coherencia del diseño.
+
+FASE 1 — Base y diseño principal
+
+- Crear el proyecto Android nativo.
+- Configurar Kotlin y Jetpack Compose.
+- Implementar tema AMOLED.
+- Crear estructura general.
+- Implementar navegación superior sin contadores.
+- Implementar barra lateral.
+- Crear carrusel personalizado.
+- Implementar consola inferior amplia sin volumen.
+
+FASE 2 — Motor de gestos
+
+- Posición continua del carrusel.
+- Expansión y compresión dinámica.
+- Arrastre directo.
+- Inercia.
+- Centrado automático.
+- Pulsaciones.
+- Gestos multitáctiles.
+- Línea temporal sincronizada.
+
+FASE 3 — Biblioteca musical
+
+- MediaStore.
+- Permisos.
+- Escaneo local.
+- Metadatos.
+- Carátulas.
+- Colores adaptativos.
+- Base de datos.
+
+FASE 4 — Reproducción funcional
+
+- Media3 / ExoPlayer.
+- MediaSessionService.
+- Controles multimedia.
+- Cola.
+- Reproducción en segundo plano.
+- Consola inferior funcional.
+- Independencia entre reproducción y navegación.
+
+FASE 5 — Pantallas complementarias
+
+- Reproductor completo.
+- Detalle del álbum.
+- Canciones.
+- Artistas.
+- Favoritos.
+- Playlists.
+- Buscador.
+- Carpetas.
+
+FASE 6 — Audio avanzado y configuración
+
+- Ecualización compatible.
+- Letras locales.
+- Configuración de gestos.
+- Configuración visual.
+- Persistencia de preferencias.
+
+FASE 7 — Optimización y validación
+
+- Corrección de errores.
+- Pruebas funcionales.
+- Pruebas de rendimiento.
+- Pruebas en diferentes resoluciones.
+- Verificación de permisos.
+- Compilación del proyecto.
+
+Construir y verificar cada fase antes de incorporar la siguiente.
+
+No abandonar el desarrollo después de generar únicamente la interfaz inicial.
+
+Si alguna función avanzada bloquea la compilación, mantener la aplicación funcional y registrar claramente la característica pendiente.
+
+# 36. RESTRICCIONES INNEGOCIABLES
+
+No utilizar una cuadrícula de álbumes como pantalla principal.
+
+No sustituir el carrusel por un carrusel convencional.
+
+No eliminar la expansión y compresión dinámica.
+
+No utilizar una interfaz web.
+
+No incorporar controles de volumen.
+
+No incorporar contadores numéricos junto a Canciones, Álbumes, Artistas, Playlists o Favoritos.
+
+No reproducir automáticamente al cambiar de álbum.
+
+No interrumpir la reproducción durante la exploración.
+
+No deformar las carátulas.
+
+No reducir los controles centrales de reproducción.
+
+No descentrar el botón Reproducir/Pausar.
+
+No introducir publicidad.
+
+No depender de una conexión a Internet.
+
+No inventar información técnica de audio.
+
+No utilizar botones que no ejecuten ninguna acción.
+
+No simular reproducción mediante temporizadores ficticios.
+
+No afirmar que la aplicación es bit-perfect si no existe una implementación real y comprobada.
+
+No alterar arbitrariamente el diseño de las imágenes de referencia.
+
+# 37. ENTREGABLE FINAL
+
+Generar un proyecto Android nativo completo, compilable, organizado y funcional.
+
+Incluir:
+
+- Código fuente Kotlin.
+- Archivos Gradle.
+- AndroidManifest.xml.
+- Recursos gráficos.
+- Temas.
+- Navegación.
+- Componentes reutilizables.
+- Motor de gestos.
+- Motor de reproducción.
+- Biblioteca local.
+- Gestión de permisos.
+- Base de datos.
+- Configuración persistente.
+- Pruebas.
+- Instrucciones de compilación e instalación.
+
+Verificar los errores de compilación y corregirlos.
+
+Cuando el entorno lo permita, ejecutar la aplicación en un emulador Android configurado como tablet horizontal.
+
+Preparar el proyecto para generar un APK instalable.
+
+Diferenciar claramente las funciones implementadas, verificadas y pendientes.
+
+# INSTRUCCIÓN FINAL
+
+Comienza ahora el desarrollo de AUREON Hi-Fi.
+
+La prioridad inicial absoluta será construir una pantalla principal visualmente fiel a las imágenes adjuntas, cuyo carrusel de álbumes tenga un comportamiento gestual real, continuo y fluido.
+
+Dedica especial atención a la expansión y compresión simultánea de las carátulas, la navegación inercial, el centrado automático y la independencia entre la selección visual y la reproducción musical.
+
+La segunda prioridad será implementar la consola inferior amplia, simétrica, perfectamente centrada y sin controles de volumen.
+
+La tercera prioridad será garantizar la navegación superior limpia, sin contadores numéricos.
+
+No respondas únicamente con explicaciones, recomendaciones o pseudocódigo.
+
+Construye el proyecto funcional directamente en el entorno de desarrollo disponible.
+
+Conserva el diseño establecido y desarrolla progresivamente el resto de las funcionalidades hasta obtener una aplicación Android nativa, elegante, rápida y funcional.

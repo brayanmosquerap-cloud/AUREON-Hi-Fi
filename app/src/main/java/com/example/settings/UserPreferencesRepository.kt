@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppearancePreferences
 import com.example.model.EqualizerPreset
+import com.example.model.InterfaceModePreference
 import com.example.model.SidebarPreferences
 import com.example.model.SidebarSection
 import com.example.model.SortCriteria
@@ -36,6 +37,7 @@ class UserPreferencesRepository(private val context: Context) {
         val MANUAL_ACCENT_ARGB = intPreferencesKey("manual_accent_argb")
         val LAST_CUSTOM_ACCENT_ARGB = intPreferencesKey("last_custom_accent_argb")
         val SIDEBAR_HIDDEN_SECTION_IDS = stringSetPreferencesKey("sidebar_hidden_section_ids")
+        val INTERFACE_MODE = stringPreferencesKey("interface_mode_preference")
 
         val SORT_CRITERIA = stringPreferencesKey("sort_criteria")
         val SORT_DIRECTION = stringPreferencesKey("sort_direction")
@@ -71,6 +73,9 @@ class UserPreferencesRepository(private val context: Context) {
         val manualAccent = (prefs[Keys.MANUAL_ACCENT_ARGB] ?: AppearancePreferences.DEFAULT_MANUAL_ACCENT_ARGB) or
             0xFF000000.toInt()
         val lastCustom = (prefs[Keys.LAST_CUSTOM_ACCENT_ARGB] ?: manualAccent) or 0xFF000000.toInt()
+        val interfaceMode = prefs[Keys.INTERFACE_MODE]
+            ?.let { runCatching { InterfaceModePreference.valueOf(it) }.getOrNull() }
+            ?: InterfaceModePreference.AUTO
         return AppearancePreferences(
             amoledMode = prefs[Keys.AMOLED_MODE] ?: true,
             dynamicColorsEnabled = prefs[Keys.DYNAMIC_COLORS] ?: true,
@@ -81,6 +86,7 @@ class UserPreferencesRepository(private val context: Context) {
                     prefs[Keys.SIDEBAR_HIDDEN_SECTION_IDS] ?: emptySet()
                 )
             ),
+            interfaceMode = interfaceMode,
         )
     }
 
@@ -149,6 +155,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SIDEBAR_HIDDEN_SECTION_IDS] = SidebarPreferences.sanitizeHiddenIds(
                 next.appearance.sidebarPreferences.hiddenSectionIds
             )
+            prefs[Keys.INTERFACE_MODE] = next.appearance.interfaceMode.name
             prefs[Keys.SORT_CRITERIA] = next.sortCriteria.name
             prefs[Keys.SORT_DIRECTION] = next.sortDirection.name
             prefs[Keys.EQ_ENABLED] = next.equalizerEnabled
@@ -178,6 +185,12 @@ class UserPreferencesRepository(private val context: Context) {
             if (isCustom) {
                 prefs[Keys.LAST_CUSTOM_ACCENT_ARGB] = opaque
             }
+        }
+    }
+
+    suspend fun setInterfaceMode(mode: InterfaceModePreference) {
+        context.aureonDataStore.edit { prefs ->
+            prefs[Keys.INTERFACE_MODE] = mode.name
         }
     }
 

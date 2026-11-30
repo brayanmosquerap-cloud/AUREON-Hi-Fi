@@ -2,7 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Least-privilege local audio permissions -->
+    <!-- Multi-form-factor compatibility (phones, tablets, landscape Android head units) -->
+    <uses-feature
+        android:name="android.hardware.screen.portrait"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.screen.landscape"
+        android:required="false" />
+
+    <!-- Least-privilege local audio permissions (zero GPS/location permissions) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -17,6 +25,7 @@
     <application
         android:name=".AureonApplication"
         android:allowBackup="true"
+        android:appCategory="audio"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -25,11 +34,22 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.AureonHiFi">
 
+        <!-- Official Android Auto media app descriptor -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <!-- Android Auto theme accent tint (respecting Android Auto platform palette constraints) -->
+        <meta-data
+            android:name="com.google.android.gms.car.notification.SmallIcon"
+            android:resource="@mipmap/ic_launcher" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"
+            android:resizeableActivity="true"
             android:theme="@style/Theme.AureonHiFi">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -37,12 +57,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Unified Media3 MediaLibraryService serving local app UI AND Android Auto (USB / Wireless) -->
         <service
             android:name=".playback.AureonPlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
     </application>

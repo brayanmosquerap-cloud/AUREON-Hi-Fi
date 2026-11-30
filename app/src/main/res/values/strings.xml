@@ -34,6 +34,25 @@
     <string name="settings_live_preview_title">Vista previa en tiempo real</string>
     <string name="apply">Aplicar</string>
 
+    <!-- Dispositivo e interfaz -->
+    <string name="settings_device_interface_title">Dispositivo e interfaz</string>
+    <string name="settings_interface_mode_title">Modo de interfaz</string>
+    <string name="settings_interface_mode_desc">Elige cómo adapta AUREON Hi-Fi su distribución sin reiniciar ni interrumpir la reproducción.</string>
+    <string name="settings_active_layout_prefix">Distribución activa:</string>
+    <string name="settings_android_auto_title">Android Auto (USB e inalámbrico)</string>
+    <string name="settings_android_auto_connected">Conectado mediante MediaLibraryService oficial. La pantalla del teléfono permanece independiente.</string>
+    <string name="settings_android_auto_ready">Compatible mediante Media3 MediaLibraryService. Se activa automáticamente al conectar el vehículo.</string>
+
+    <!-- Modo Automóvil Nativo -->
+    <string name="car_mode_driving_label">Modo conducción</string>
+    <string name="car_mode_parked_label">Modo estacionado</string>
+    <string name="car_mode_driving_hint">Controles simplificados para conducción segura</string>
+    <string name="car_mode_unlock_parked_title">¿Vehículo estacionado?</string>
+    <string name="car_mode_unlock_parked_body">Al confirmar que el vehículo se encuentra detenido y estacionado, se habilitará la exploración completa del carrusel de álbumes y la configuración avanzada.</string>
+    <string name="car_mode_confirm_parked">Confirmar estacionado</string>
+    <string name="car_mode_prev_album">Álbum anterior</string>
+    <string name="car_mode_next_album">Álbum siguiente</string>
+
     <!-- Navegación superior (sin contadores) -->
     <string name="cat_songs">Canciones</string>
     <string name="cat_albums">Álbumes</string>

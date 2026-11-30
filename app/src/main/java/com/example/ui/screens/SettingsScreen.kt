@@ -2,8 +2,12 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,14 +15,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.TabletAndroid
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -27,17 +38,23 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.adaptive.PresentationMode
 import com.example.model.AppearancePreferences
+import com.example.model.InterfaceModePreference
 import com.example.model.OutputDeviceInfo
 import com.example.model.SidebarSection
 import com.example.model.UserPreferences
@@ -51,13 +68,17 @@ import com.example.utilities.Formatters
 
 /**
  * Simplified, design-protected SettingsScreen covering Appearance (AMOLED theme, Dynamic Colors,
- * Accent Color customization with live preview, Sidebar customization), Library, Audio, and Application.
+ * Accent Color customization with live preview, Sidebar customization), Device & Interface
+ * (Modo de interfaz + Android Auto status), Library, Audio, and Application.
  * Locked visual parameters and gesture physics are intentionally omitted to protect AUREON Hi-Fi's identity.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
     appearance: AppearancePreferences,
+    activePresentationMode: PresentationMode,
+    isAndroidAutoConnected: Boolean,
     outputDevices: List<OutputDeviceInfo>,
     cacheSizeBytes: Long,
     totalTracksCount: Int,
@@ -69,6 +90,7 @@ fun SettingsScreen(
     onApplyCustomAccent: (Int) -> Unit,
     onSetSidebarSectionVisible: (SidebarSection, Boolean) -> Unit,
     onResetSidebarDefaults: () -> Unit,
+    onSetInterfaceMode: (InterfaceModePreference) -> Unit,
     onResetAll: () -> Unit,
     onOpenFolders: () -> Unit,
     onRescanLibrary: () -> Unit,
@@ -92,7 +114,7 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             )
             Text(
-                text = "Personalización cromática, barra lateral, biblioteca local y motor de reproducción Media3.",
+                text = "Personalización cromática, modo de interfaz multidispositivo, barra lateral, biblioteca local y motor Media3.",
                 color = AureonColors.TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -130,7 +152,102 @@ fun SettingsScreen(
             }
         }
 
-        // 2. BIBLIOTECA
+        // 2. DISPOSITIVO E INTERFAZ (Modo de interfaz + estado de Android Auto)
+        item {
+            SettingsSectionCard(title = stringResource(R.string.settings_device_interface_title)) {
+                Text(
+                    text = stringResource(R.string.settings_interface_mode_title),
+                    color = AureonColors.TextPrimary,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text(
+                    text = stringResource(R.string.settings_interface_mode_desc),
+                    color = AureonColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+
+                // Active resolved layout badge
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AureonColors.ContainerSurface)
+                        .border(1.dp, extended.borderSubtle, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("settings_active_layout_badge"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_active_layout_prefix),
+                        color = AureonColors.TextSecondary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(
+                        text = activePresentationMode.displayLabel,
+                        color = extended.dynamicAccentSoft,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                // Strictly only Automático, Celular, Tablet, Automóvil (NEVER Android Auto as a manual mode)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InterfaceModePreference.entries.forEach { mode ->
+                        val selected = appearance.interfaceMode == mode
+                        InterfaceModeOptionRow(
+                            mode = mode,
+                            selected = selected,
+                            onClick = { onSetInterfaceMode(mode) },
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Non-selectable informational status card for official Android Auto integration
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AureonColors.ContainerSurface.copy(alpha = 0.72f))
+                        .border(
+                            width = 1.dp,
+                            color = if (isAndroidAutoConnected) extended.dynamicAccentSoft else AureonColors.SubtleBorder,
+                            shape = RoundedCornerShape(14.dp),
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("settings_android_auto_status"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DirectionsCar,
+                        contentDescription = null,
+                        tint = if (isAndroidAutoConnected) extended.dynamicAccentSoft else AureonColors.TextSecondary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_android_auto_title),
+                            color = AureonColors.TextPrimary,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = if (isAndroidAutoConnected) {
+                                stringResource(R.string.settings_android_auto_connected)
+                            } else {
+                                stringResource(R.string.settings_android_auto_ready)
+                            },
+                            color = AureonColors.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. BIBLIOTECA
         item {
             SettingsSectionCard(title = "Biblioteca local") {
                 Text(
@@ -144,7 +261,10 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(
                         onClick = onOpenFolders,
                         colors = ButtonDefaults.buttonColors(
@@ -171,7 +291,7 @@ fun SettingsScreen(
             }
         }
 
-        // 3. AUDIO
+        // 4. AUDIO
         item {
             SettingsSectionCard(title = "Audio y motor de reproducción") {
                 SettingsSwitchRow(
@@ -219,7 +339,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Motor activo: AndroidX Media3 / ExoPlayer + MediaSessionService (reproducción continua / gapless nativa en cola Media3).",
+                    text = "Motor activo: AndroidX Media3 / ExoPlayer + MediaLibraryService (reproducción continua / gapless y compatibilidad Android Auto).",
                     color = AureonColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -240,7 +360,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. APLICACIÓN
+        // 5. APLICACIÓN
         item {
             SettingsSectionCard(title = "Aplicación") {
                 Text(
@@ -263,6 +383,78 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InterfaceModeOptionRow(
+    mode: InterfaceModePreference,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val extended = LocalAureonColors.current
+    val icon: ImageVector = when (mode) {
+        InterfaceModePreference.AUTO -> Icons.Rounded.AutoAwesome
+        InterfaceModePreference.PHONE -> Icons.Rounded.Smartphone
+        InterfaceModePreference.TABLET -> Icons.Rounded.TabletAndroid
+        InterfaceModePreference.CAR -> Icons.Rounded.DirectionsCar
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) extended.dynamicAccent.copy(alpha = 0.16f) else AureonColors.ContainerSurface
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) extended.dynamicAccentSoft else AureonColors.SubtleBorder,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("settings_interface_mode_${mode.name.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (selected) extended.dynamicAccent else AureonColors.SecondarySurface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) extended.onDynamicAccent else AureonColors.TextSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = mode.label,
+                color = AureonColors.TextPrimary,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                ),
+            )
+            Text(
+                text = mode.description,
+                color = AureonColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        Icon(
+            imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            contentDescription = if (selected) "Seleccionado" else "No seleccionado",
+            tint = if (selected) extended.dynamicAccentSoft else AureonColors.TextSecondary.copy(alpha = 0.55f),
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

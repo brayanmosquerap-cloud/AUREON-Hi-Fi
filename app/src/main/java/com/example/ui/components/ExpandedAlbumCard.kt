@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +56,7 @@ import com.example.utilities.Formatters
  * Centered expanded album card with strictly 1:1 square artwork on top, extracted palette surface,
  * album title, artist & year, active track title + discrete playback indicator (when playing),
  * circular Play button, and contextual menu button.
+ * Adapts spacing smoothly for phone portrait, phone landscape, tablet, and car displays.
  */
 @Composable
 fun ExpandedAlbumCard(
@@ -73,7 +75,7 @@ fun ExpandedAlbumCard(
     val secondaryText = Color(album.palette.onCardSecondaryTextArgb)
     val shape = RoundedCornerShape(18.dp)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .clip(shape)
             .background(
@@ -82,11 +84,22 @@ fun ExpandedAlbumCard(
                 )
             ),
     ) {
+        val isCompactCardHeight = maxHeight < 290.dp
+        val isNarrowCardWidth = maxWidth < 240.dp
+        val cardPadding = if (isCompactCardHeight) 8.dp else if (isNarrowCardWidth) 11.dp else 14.dp
+        val coverSpacer = if (isCompactCardHeight) 4.dp else 10.dp
+        val buttonSpacer = if (isCompactCardHeight) 4.dp else 8.dp
+        val titleStyle = when {
+            isCompactCardHeight -> MaterialTheme.typography.titleMedium
+            isNarrowCardWidth -> MaterialTheme.typography.titleLarge
+            else -> MaterialTheme.typography.headlineSmall
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .alpha(contentAlpha)
-                .padding(14.dp),
+                .padding(cardPadding),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             // Strictly 1:1 square high-res album artwork
@@ -95,7 +108,7 @@ fun ExpandedAlbumCard(
                 title = album.title,
                 palette = album.palette,
                 contentDescription = "Carátula de ${album.title}",
-                cornerRadius = 12.dp,
+                cornerRadius = if (isCompactCardHeight) 10.dp else 12.dp,
                 seed = album.demoSeed.takeIf { it != 0 } ?: album.id.hashCode(),
                 isThumbnail = false,
                 modifier = Modifier
@@ -103,17 +116,17 @@ fun ExpandedAlbumCard(
                     .weight(1f, fill = false),
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(coverSpacer))
 
             // Metadata & explicit Play + Contextual Menu buttons
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactCardHeight) 1.dp else 2.dp),
             ) {
                 Text(
                     text = album.title,
                     color = primaryText,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    style = titleStyle.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -125,7 +138,7 @@ fun ExpandedAlbumCard(
                 Text(
                     text = subtitle,
                     color = secondaryText,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = if (isCompactCardHeight) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -160,7 +173,7 @@ fun ExpandedAlbumCard(
                             imageVector = Icons.Rounded.GraphicEq,
                             contentDescription = if (isPlaybackActive) "Reproduciendo" else "En pausa",
                             tint = primaryText.copy(alpha = pulseAlpha),
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(14.dp),
                         )
                         AnimatedContent(
                             targetState = activeTrackName,
@@ -180,7 +193,7 @@ fun ExpandedAlbumCard(
                             )
                         }
                     }
-                } else {
+                } else if (!isCompactCardHeight) {
                     Text(
                         text = Formatters.formatTrackCount(album.trackCount),
                         color = secondaryText.copy(alpha = 0.78f),
@@ -189,13 +202,13 @@ fun ExpandedAlbumCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(buttonSpacer))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    // Explicit circular Play button (48dp touch target)
+                    // Explicit circular Play button (strictly >= 48dp touch target on all devices)
                     Box(
                         modifier = Modifier
                             .size(48.dp)
@@ -227,7 +240,7 @@ fun ExpandedAlbumCard(
                         )
                     }
 
-                    // Contextual menu button (48dp touch target)
+                    // Contextual menu button (strictly >= 48dp touch target on all devices)
                     Box(
                         modifier = Modifier
                             .size(48.dp)

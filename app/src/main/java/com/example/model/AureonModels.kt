@@ -342,6 +342,45 @@ sealed interface AlbumSelectionPhase {
     data class Confirmed(val albumId: String) : AlbumSelectionPhase
 }
 
+/**
+ * User-selectable interface layout mode persisted in DataStore.
+ * Android Auto is deliberately excluded because its presentation is controlled externally by the system.
+ */
+enum class InterfaceModePreference(
+    val label: String,
+    val description: String,
+) {
+    AUTO(
+        label = "Automático",
+        description = "Adapta la interfaz al tamaño, orientación y características del dispositivo.",
+    ),
+    PHONE(
+        label = "Celular",
+        description = "Utiliza la distribución optimizada para teléfonos.",
+    ),
+    TABLET(
+        label = "Tablet",
+        description = "Utiliza la distribución tipo vinilos para pantallas amplias.",
+    ),
+    CAR(
+        label = "Automóvil",
+        description = "Utiliza la interfaz panorámica adaptada para radios Android nativas.",
+    ),
+}
+
+/**
+ * Distinguishes the origin of album/track selection updates so only intentional
+ * user selections trigger auto-play and external/Android Auto changes never loop.
+ */
+enum class SelectionOrigin {
+    USER_GESTURE,
+    USER_TAP,
+    EXTERNAL_MEDIA_CONTROL,
+    ANDROID_AUTO,
+    STATE_RESTORATION,
+    ORIENTATION_OR_MODE_CHANGE,
+}
+
 @Immutable
 data class AppearancePreferences(
     val amoledMode: Boolean = true,
@@ -349,6 +388,7 @@ data class AppearancePreferences(
     val manualAccentArgb: Int = DEFAULT_MANUAL_ACCENT_ARGB,
     val lastCustomAccentArgb: Int = DEFAULT_MANUAL_ACCENT_ARGB,
     val sidebarPreferences: SidebarPreferences = SidebarPreferences.Default,
+    val interfaceMode: InterfaceModePreference = InterfaceModePreference.AUTO,
 ) {
     companion object {
         const val DEFAULT_MANUAL_ACCENT_ARGB: Int = 0xFF7955DC.toInt() // Violeta
@@ -358,7 +398,7 @@ data class AppearancePreferences(
 
 @Immutable
 data class UserPreferences(
-    // Apariencia y personalización cromática / barra lateral
+    // Apariencia, interfaz adaptativa, personalización cromática y barra lateral
     val appearance: AppearancePreferences = AppearancePreferences.Default,
     // Ordenamiento persistido
     val sortCriteria: SortCriteria = SortCriteria.YEAR,
@@ -373,4 +413,5 @@ data class UserPreferences(
     val amoledMode: Boolean get() = appearance.amoledMode
     val dynamicColorsEnabled: Boolean get() = appearance.dynamicColorsEnabled
     val sidebarPreferences: SidebarPreferences get() = appearance.sidebarPreferences
+    val interfaceMode: InterfaceModePreference get() = appearance.interfaceMode
 }

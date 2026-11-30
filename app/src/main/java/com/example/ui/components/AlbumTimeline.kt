@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.adaptive.LocalAdaptiveLayoutSpec
+import com.example.adaptive.WindowWidthClass
 import com.example.model.Album
 import com.example.model.SortCriteria
 import com.example.ui.theme.AureonColors
@@ -43,7 +45,7 @@ import kotlin.math.roundToInt
  * Interactive audiophile precision tick timeline located below AccordionAlbumCarousel.
  * - Supports tap & drag scrubbing with bidirectional carousel sync and zero feedback loops
  * - Scales cleanly for libraries of 10 to 5,000+ albums using a fixed visual tick density
- * - Adapts bottom labels to active SortCriteria (Years / Alphabetical / Timeline)
+ * - Adapts bottom labels to active SortCriteria (Years / Alphabetical / Timeline) and screen width
  * - Highlights currently playing album position with a subtle indicator dot independent of selection
  */
 @Composable
@@ -59,6 +61,15 @@ fun AlbumTimeline(
     if (albums.isEmpty()) return
 
     val extended = LocalAureonColors.current
+    val spec = LocalAdaptiveLayoutSpec.current
+    val maxLabels = when (spec.widthClass) {
+        WindowWidthClass.COMPACT -> 5
+        WindowWidthClass.MEDIUM -> 6
+        else -> 8
+    }
+    val tickCount = if (spec.widthClass == WindowWidthClass.COMPACT) 48 else 72
+    val horizontalOuterPad = if (spec.widthClass == WindowWidthClass.COMPACT) 10.dp else 24.dp
+
     var widthPx by remember { mutableFloatStateOf(1f) }
     val maxIdx = (albums.size - 1).coerceAtLeast(1)
     val normalizedPos = (carouselPosition / maxIdx.toFloat()).coerceIn(0f, 1f)
@@ -67,9 +78,9 @@ fun AlbumTimeline(
     }
     val playingNorm = if (playingIdx >= 0) (playingIdx.toFloat() / maxIdx.toFloat()).coerceIn(0f, 1f) else -1f
 
-    // Adaptive non-crowded axis labels (up to 8 evenly distributed across the library)
-    val axisLabels = remember(albums, sortCriteria) {
-        buildTimelineLabels(albums, sortCriteria, maxLabels = 8)
+    // Adaptive non-crowded axis labels distributed across the library
+    val axisLabels = remember(albums, sortCriteria, maxLabels) {
+        buildTimelineLabels(albums, sortCriteria, maxLabels = maxLabels)
     }
 
     fun xToAlbumPosition(x: Float): Float {
@@ -80,7 +91,7 @@ fun AlbumTimeline(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = horizontalOuterPad)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(albums.size) {
                 detectTapGestures { offset ->
@@ -111,7 +122,6 @@ fun AlbumTimeline(
                 .height(26.dp)
         ) {
             Canvas(modifier = Modifier.matchParentSize()) {
-                val tickCount = 72
                 val horizontalPad = 8.dp.toPx()
                 val usableW = (size.width - horizontalPad * 2f).coerceAtLeast(1f)
                 val centerY = size.height * 0.64f

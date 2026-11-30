@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.adaptive.LocalAdaptiveLayoutSpec
 import com.example.model.SidebarPreferences
 import com.example.model.SidebarSection
 import com.example.ui.theme.AureonColors
@@ -73,6 +74,8 @@ fun SidebarSection.unselectedIcon(): ImageVector = when (this) {
 
 /**
  * Minimalist narrow vertical rail matching the left sidebar of AUREON Hi-Fi.
+ * - Tablet reference: 76dp rail with static logo + labeled icon pills
+ * - Compact landscape rail (phone landscape): 60dp sleek rail with >=48dp touch targets
  * Dynamically animates customizable destinations without interrupting playback.
  */
 @Composable
@@ -80,32 +83,39 @@ fun Sidebar(
     activeSection: SidebarSection,
     sidebarPreferences: SidebarPreferences = SidebarPreferences.Default,
     onSelectSection: (SidebarSection) -> Unit,
+    compactRail: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val extended = LocalAureonColors.current
-    val railShape = RoundedCornerShape(24.dp)
+    val spec = LocalAdaptiveLayoutSpec.current
+    val railWidth = if (compactRail) 60.dp else 76.dp
+    val railShape = RoundedCornerShape(if (compactRail) 18.dp else 24.dp)
+    val showItemLabels = !(compactRail && spec.isCompactHeight)
 
     Column(
         modifier = modifier
-            .width(76.dp)
+            .width(railWidth)
             .fillMaxHeight()
             .clip(railShape)
             .background(extended.railSurface)
             .border(1.dp, extended.borderSubtle, railShape)
-            .padding(vertical = 14.dp, horizontal = 6.dp),
+            .padding(
+                vertical = if (compactRail) 8.dp else 14.dp,
+                horizontal = if (compactRail) 4.dp else 6.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Top AUREON Logo — purely static visual identity, never interactive or selectable
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(if (compactRail) 38.dp else 48.dp)
                 .testTag("sidebar_logo"),
             contentAlignment = Alignment.Center,
         ) {
-            AureonLogo(size = 30.dp, color = AureonColors.TextPrimary)
+            AureonLogo(size = if (compactRail) 24.dp else 30.dp, color = AureonColors.TextPrimary)
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(if (compactRail) 6.dp else 10.dp))
 
         // Main navigation icons with smooth 180-200ms enter/exit and balanced redistribution
         Column(
@@ -134,7 +144,7 @@ fun Sidebar(
                         shrinkTowards = Alignment.CenterVertically,
                     ),
                 ) {
-                    Box(modifier = Modifier.padding(vertical = 3.dp)) {
+                    Box(modifier = Modifier.padding(vertical = if (compactRail) 2.dp else 3.dp)) {
                         SidebarNavItem(
                             label = section.label,
                             selectedIcon = section.selectedIcon(),
@@ -142,6 +152,8 @@ fun Sidebar(
                             selected = activeSection == section,
                             accentColor = extended.dynamicAccent,
                             onAccentColor = extended.onDynamicAccent,
+                            compact = compactRail,
+                            showLabel = showItemLabels,
                             testTag = section.stableId,
                             onClick = { onSelectSection(section) },
                         )
@@ -160,6 +172,8 @@ private fun SidebarNavItem(
     selected: Boolean,
     accentColor: Color,
     onAccentColor: Color,
+    compact: Boolean,
+    showLabel: Boolean,
     testTag: String,
     onClick: () -> Unit,
 ) {
@@ -169,12 +183,12 @@ private fun SidebarNavItem(
 
     Column(
         modifier = Modifier
-            .width(62.dp)
+            .width(if (compact) 48.dp else 62.dp)
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(if (compact) 12.dp else 14.dp))
             .background(containerColor)
             .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 2.dp)
+            .padding(vertical = if (compact) 6.dp else 8.dp, horizontal = 2.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -183,20 +197,22 @@ private fun SidebarNavItem(
             imageVector = if (selected) selectedIcon else unselectedIcon,
             contentDescription = label,
             tint = iconColor,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(if (compact) 21.dp else 22.dp),
         )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = label,
-            color = textColor,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = MaterialTheme.typography.bodySmall.fontFamily,
-                fontSize = 10.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                letterSpacing = 0.sp,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = label,
+                color = textColor,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = MaterialTheme.typography.bodySmall.fontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    letterSpacing = 0.sp,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

@@ -15,12 +15,14 @@ import com.example.model.Artist
 import com.example.model.AudioFolder
 import com.example.model.EqualizerPreset
 import com.example.model.EqualizerState
+import com.example.model.InterfaceModePreference
 import com.example.model.LibraryCategory
 import com.example.model.LibraryStatus
 import com.example.model.LyricsData
 import com.example.model.OutputDeviceInfo
 import com.example.model.PlaybackState
 import com.example.model.Playlist
+import com.example.model.SelectionOrigin
 import com.example.model.SidebarPreferences
 import com.example.model.SidebarSection
 import com.example.model.SortCriteria
@@ -110,6 +112,10 @@ class AureonViewModel(
     // Playback state & isolated position state (carousel never observes playbackPositionMs)
     val playbackState: StateFlow<PlaybackState> = playback.playbackState
     val playbackPositionMs: StateFlow<Long> = playback.playbackPositionMs
+    val isAndroidAutoConnected: StateFlow<Boolean> = playback.isAndroidAutoConnected
+
+    private val _lastSelectionOrigin = MutableStateFlow(SelectionOrigin.STATE_RESTORATION)
+    val lastSelectionOrigin: StateFlow<SelectionOrigin> = _lastSelectionOrigin.asStateFlow()
 
     // Equalizer & Output hardware info
     val equalizerState: StateFlow<EqualizerState> = equalizer.state
@@ -314,6 +320,28 @@ class AureonViewModel(
                 previousPrefs = currentPrefs
             }
         }
+
+        // Synchronize centered album when Android Auto or external media controls change the playing album,
+        // without ever firing a second automatic playback request.
+        viewModelScope.launch {
+            playbackState
+                .map { it.playingAlbumId }
+                .distinctUntilChanged()
+                .collect { playingAlbumId ->
+                    if (playingAlbumId.isNullOrBlank()) return@collect
+                    val phase = _albumSelectionPhase.value
+                    val isUserActivelyDragging = phase is AlbumSelectionPhase.Exploring ||
+                        phase is AlbumSelectionPhase.Transitioning
+                    if (!isUserActivelyDragging && _selectedAlbumId.value != playingAlbumId) {
+                        val origin = if (isAndroidAutoConnected.value) {
+                            SelectionOrigin.ANDROID_AUTO
+                        } else {
+                            SelectionOrigin.EXTERNAL_MEDIA_CONTROL
+                        }
+                        syncSelectedAlbumFromExternalPlayback(playingAlbumId, origin)
+                    }
+                }
+        }
     }
 
     // --- Permissions & Library Scanning ---
@@ -413,10 +441,23 @@ class AureonViewModel(
         _activeSidebarSection.value = SidebarSection.LIBRARY
     }
 
-    fun selectAlbumById(albumId: String) {
+    fun selectAlbumById(albumId: String, origin: SelectionOrigin = SelectionOrigin.STATE_RESTORATION) {
         if (_selectedAlbumId.value != albumId) {
+            _lastSelectionOrigin.value = origin
             _selectedAlbumId.value = albumId
         }
+    }
+
+    /**
+     * Updates the focused carousel album in response to Android Auto, steering-wheel controls,
+     * or external MediaController changes. Strictly updates visual focus without re-triggering playback.
+     */
+    fun syncSelectedAlbumFromExternalPlayback(albumId: String, origin: SelectionOrigin) {
+        if (albumId.isBlank()) return
+        if (libraryUiState.value.albums.none { it.id == albumId }) return
+        _lastSelectionOrigin.value = origin
+        lastAutoPlayTriggeredAlbumId = albumId
+        _selectedAlbumId.value = albumId
     }
 
     /**
@@ -424,6 +465,7 @@ class AureonViewModel(
      * Cancels any pending transition confirmation without disturbing current playback.
      */
     fun onAlbumExploring() {
+        _lastSelectionOrigin.value = SelectionOrigin.USER_GESTURE
         _albumSelectionPhase.value = AlbumSelectionPhase.Exploring
         lastAutoPlayTriggeredAlbumId = null
     }
@@ -440,9 +482,14 @@ class AureonViewModel(
     /**
      * Single definitive confirmation event fired ONLY when an intentional user selection
      * (drag/fling settle, side-spine tap settle, or timeline scrub settle) finishes centering.
-     * Never called during app startup, library scanning, queue restoration, or re-sorting.
+     * Never called during app startup, library scanning, queue restoration, orientation change,
+     * interface mode change, Android Auto sync, or re-sorting.
      */
-    fun onAlbumSelectionConfirmed(albumId: String) {
+    fun onAlbumSelectionConfirmed(
+        albumId: String,
+        origin: SelectionOrigin = SelectionOrigin.USER_GESTURE,
+    ) {
+        _lastSelectionOrigin.value = origin
         _selectedAlbumId.value = albumId
         _albumSelectionPhase.value = AlbumSelectionPhase.Confirmed(albumId)
 
@@ -451,6 +498,7 @@ class AureonViewModel(
             currentlyPlayingAlbumId = playbackState.value.playingAlbumId,
             autoPlayEnabled = preferences.value.autoPlayOnAlbumSelect,
             lastTriggeredAlbumId = lastAutoPlayTriggeredAlbumId,
+            origin = origin,
         )
         if (!shouldAutoPlay) return
 
@@ -673,6 +721,11 @@ class AureonViewModel(
         viewModelScope.launch { prefsRepo.setManualAccentColor(argb, isCustom) }
     }
 
+    fun setInterfaceMode(mode: InterfaceModePreference) {
+        _lastSelectionOrigin.value = SelectionOrigin.ORIENTATION_OR_MODE_CHANGE
+        viewModelScope.launch { prefsRepo.setInterfaceMode(mode) }
+    }
+
     fun setSidebarSectionVisible(section: SidebarSection, visible: Boolean) {
         if (section.isAlwaysVisible) return
         viewModelScope.launch {
@@ -742,7 +795,9 @@ class AureonViewModel(
             currentlyPlayingAlbumId: String?,
             autoPlayEnabled: Boolean,
             lastTriggeredAlbumId: String?,
+            origin: SelectionOrigin = SelectionOrigin.USER_GESTURE,
         ): Boolean {
+            if (origin != SelectionOrigin.USER_GESTURE && origin != SelectionOrigin.USER_TAP) return false
             if (!autoPlayEnabled) return false
             if (confirmedAlbumId.isBlank()) return false
             if (confirmedAlbumId == currentlyPlayingAlbumId) return false

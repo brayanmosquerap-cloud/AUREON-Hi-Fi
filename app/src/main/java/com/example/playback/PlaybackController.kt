@@ -50,6 +50,8 @@ class PlaybackController(
     private val _playbackPositionMs = MutableStateFlow(0L)
     val playbackPositionMs: StateFlow<Long> = _playbackPositionMs.asStateFlow()
 
+    val isAndroidAutoConnected: StateFlow<Boolean> = PlaybackEngineBridge.isAndroidAutoConnected
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             syncFromController()
@@ -373,37 +375,23 @@ class PlaybackController(
         onQueuePersisted(ids)
     }
 
-    private fun Track.toMediaItem(): MediaItem {
-        val metadata = MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setAlbumTitle(albumTitle)
-            .setAlbumArtist(albumArtist)
-            .apply {
-                artworkUri?.let { setArtworkUri(Uri.parse(it)) }
-            }
-            .build()
-        return MediaItem.Builder()
-            .setMediaId(id)
-            .setUri(Uri.parse(contentUri))
-            .setMediaMetadata(metadata)
-            .build()
-    }
+    private fun Track.toMediaItem(): MediaItem = AureonMediaLibraryTree.buildTrackItem(this)
 
     private fun MediaItem.toFallbackTrack(): Track {
         val md = mediaMetadata
+        val extraAlbumId = md.extras?.getString(AureonMediaLibraryTree.EXTRA_ALBUM_ID)
         return Track(
             id = mediaId,
             contentUri = localConfiguration?.uri?.toString().orEmpty(),
             title = md.title?.toString() ?: "Pista local",
             artist = md.artist?.toString() ?: "Artista desconocido",
             albumArtist = md.albumArtist?.toString() ?: md.artist?.toString() ?: "Artista desconocido",
-            albumId = "unknown_${md.albumTitle?.toString().orEmpty()}",
+            albumId = extraAlbumId?.takeIf { it.isNotBlank() } ?: "unknown_${md.albumTitle?.toString().orEmpty()}",
             albumTitle = md.albumTitle?.toString() ?: "Álbum desconocido",
-            trackNumber = 0,
-            discNumber = 1,
-            year = 0,
-            genre = "Sin género",
+            trackNumber = md.trackNumber ?: 0,
+            discNumber = md.discNumber ?: 1,
+            year = md.recordingYear ?: 0,
+            genre = md.genre?.toString() ?: "Sin género",
             durationMs = 0L,
             dateAddedSec = 0L,
             fileName = md.title?.toString() ?: "Pista",

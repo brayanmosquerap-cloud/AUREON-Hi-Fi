@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -55,10 +59,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.adaptive.LocalAdaptiveLayoutSpec
+import com.example.adaptive.WindowWidthClass
 import com.example.model.Album
 import com.example.model.LibraryCategory
 import com.example.model.LibraryStatus
 import com.example.model.Playlist
+import com.example.model.SelectionOrigin
 import com.example.model.Track
 import com.example.model.UserPreferences
 import com.example.ui.components.AccordionAlbumCarousel
@@ -91,6 +98,7 @@ fun MusicLibraryScreen(
     currentTrackTitle: String?,
     isPlaying: Boolean,
     preferences: UserPreferences,
+    lastSelectionOrigin: SelectionOrigin = SelectionOrigin.STATE_RESTORATION,
     resolvePlaylistTracks: (Playlist) -> List<Track>,
     onExplorationStarted: () -> Unit,
     onTransitionStarted: (albumId: String) -> Unit,
@@ -122,16 +130,26 @@ fun MusicLibraryScreen(
 ) {
     val scope = rememberCoroutineScope()
     val extended = LocalAureonColors.current
+    val spec = LocalAdaptiveLayoutSpec.current
     var timelineSnapJob by remember { mutableStateOf<Job?>(null) }
 
-    // Synchronize carouselPosition when album order changes (e.g. SortCriteria / SortDirection changed)
-    // preserving the selected album by ID WITHOUT triggering auto-play.
+    // Synchronize carouselPosition when album order changes or when Android Auto / external controls
+    // switch albums — preserving the selected album by ID WITHOUT triggering auto-play loops.
     val orderSignature = libraryState.albums.map { it.id }
     LaunchedEffect(orderSignature, libraryState.selectedAlbumIndex) {
         if (libraryState.albums.isNotEmpty()) {
             val target = libraryState.selectedAlbumIndex.coerceIn(0, libraryState.albums.lastIndex).toFloat()
             if (kotlin.math.abs(carouselPosition.value - target) > 0.01f) {
-                carouselPosition.snapTo(target)
+                val isExternalSync = lastSelectionOrigin == SelectionOrigin.ANDROID_AUTO ||
+                    lastSelectionOrigin == SelectionOrigin.EXTERNAL_MEDIA_CONTROL
+                if (isExternalSync && !spec.isSystemReduceMotion) {
+                    carouselPosition.animateTo(
+                        targetValue = target,
+                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    )
+                } else {
+                    carouselPosition.snapTo(target)
+                }
             }
         }
     }
@@ -213,25 +231,35 @@ fun MusicLibraryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 2.dp)
+                            .padding(
+                                horizontal = if (spec.widthClass == WindowWidthClass.COMPACT) 4.dp else 16.dp,
+                                vertical = 2.dp,
+                            )
                             .clip(RoundedCornerShape(10.dp))
                             .background(AureonColors.ContainerSurface.copy(alpha = 0.85f))
                             .border(1.dp, AureonColors.SubtleBorder, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "Modo de demostración visual (sin archivos locales) · Importa música para reproducir audio real",
+                            text = if (spec.widthClass == WindowWidthClass.COMPACT) {
+                                "Demostración visual · Importa música real"
+                            } else {
+                                "Modo de demostración visual (sin archivos locales) · Importa música para reproducir audio real"
+                            },
                             color = AureonColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = onPickSafFolder) {
-                                Text("Importar carpeta", color = extended.dynamicAccentSoft)
+                                Text(
+                                    if (spec.widthClass == WindowWidthClass.COMPACT) "Importar" else "Importar carpeta",
+                                    color = extended.dynamicAccentSoft,
+                                )
                             }
                             TextButton(onClick = { onToggleDemoPreview(false) }) {
                                 Text("Salir", color = AureonColors.TextSecondary)
@@ -242,7 +270,7 @@ fun MusicLibraryScreen(
 
                 when (activeCategory) {
                     LibraryCategory.ALBUMS -> {
-                        // Hero center area (~68% total screen): AccordionAlbumCarousel + AlbumTimeline
+                        // Hero center area: AccordionAlbumCarousel + adaptive AlbumTimeline
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -278,40 +306,42 @@ fun MusicLibraryScreen(
                                     .fillMaxWidth(),
                             )
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            if (spec.showTimeline) {
+                                Spacer(modifier = Modifier.height(6.dp))
 
-                            AlbumTimeline(
-                                albums = libraryState.albums,
-                                carouselPosition = carouselPosition.value,
-                                playingAlbumId = playingAlbumId,
-                                sortCriteria = preferences.sortCriteria,
-                                onScrubPosition = { newPos ->
-                                    timelineSnapJob?.cancel()
-                                    timelineSnapJob = null
-                                    onExplorationStarted()
-                                    scope.launch {
-                                        carouselPosition.snapTo(
-                                            newPos.coerceIn(0f, (libraryState.albums.size - 1).coerceAtLeast(0).toFloat())
-                                        )
-                                    }
-                                },
-                                onScrubFinished = { targetIdx ->
-                                    val clamped = targetIdx.coerceIn(0, libraryState.albums.lastIndex)
-                                    val targetAlbum = libraryState.albums.getOrNull(clamped) ?: return@AlbumTimeline
-                                    timelineSnapJob?.cancel()
-                                    onTransitionStarted(targetAlbum.id)
-                                    timelineSnapJob = scope.launch {
-                                        val result = carouselPosition.animateTo(
-                                            targetValue = clamped.toFloat(),
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                        )
-                                        if (result.endReason == AnimationEndReason.Finished) {
-                                            onAlbumSelectionConfirmed(targetAlbum.id)
+                                AlbumTimeline(
+                                    albums = libraryState.albums,
+                                    carouselPosition = carouselPosition.value,
+                                    playingAlbumId = playingAlbumId,
+                                    sortCriteria = preferences.sortCriteria,
+                                    onScrubPosition = { newPos ->
+                                        timelineSnapJob?.cancel()
+                                        timelineSnapJob = null
+                                        onExplorationStarted()
+                                        scope.launch {
+                                            carouselPosition.snapTo(
+                                                newPos.coerceIn(0f, (libraryState.albums.size - 1).coerceAtLeast(0).toFloat())
+                                            )
                                         }
-                                    }
-                                },
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            )
+                                    },
+                                    onScrubFinished = { targetIdx ->
+                                        val clamped = targetIdx.coerceIn(0, libraryState.albums.lastIndex)
+                                        val targetAlbum = libraryState.albums.getOrNull(clamped) ?: return@AlbumTimeline
+                                        timelineSnapJob?.cancel()
+                                        onTransitionStarted(targetAlbum.id)
+                                        timelineSnapJob = scope.launch {
+                                            val result = carouselPosition.animateTo(
+                                                targetValue = clamped.toFloat(),
+                                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                            )
+                                            if (result.endReason == AnimationEndReason.Finished) {
+                                                onAlbumSelectionConfirmed(targetAlbum.id)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                )
+                            }
                         }
                     }
 
@@ -398,6 +428,7 @@ fun MusicLibraryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyOrPermissionLibraryView(
     needsPermission: Boolean,
@@ -408,11 +439,13 @@ private fun EmptyOrPermissionLibraryView(
     modifier: Modifier = Modifier,
 ) {
     val extended = LocalAureonColors.current
+    val spec = LocalAdaptiveLayoutSpec.current
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(24.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(if (spec.isCompactHeight) 10.dp else 20.dp)
             .testTag(if (needsPermission) "library_permission_state" else "library_empty_state"),
         contentAlignment = Alignment.Center,
     ) {
@@ -422,11 +455,11 @@ private fun EmptyOrPermissionLibraryView(
                 .clip(RoundedCornerShape(24.dp))
                 .background(AureonColors.SecondarySurface)
                 .border(1.dp, AureonColors.SubtleBorder, RoundedCornerShape(24.dp))
-                .padding(28.dp),
+                .padding(if (spec.isCompactHeight) 16.dp else 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (spec.isCompactHeight) 8.dp else 14.dp),
         ) {
-            AureonLogo(size = 46.dp, color = AureonColors.TextPrimary)
+            AureonLogo(size = if (spec.isCompactHeight) 34.dp else 46.dp, color = AureonColors.TextPrimary)
 
             Text(
                 text = if (needsPermission) "Acceso a tu música local" else "Tu biblioteca local está vacía",
@@ -446,11 +479,11 @@ private fun EmptyOrPermissionLibraryView(
                 textAlign = TextAlign.Center,
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (needsPermission) {
                     Button(
@@ -483,9 +516,9 @@ private fun EmptyOrPermissionLibraryView(
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 OutlinedButton(
                     onClick = onImportFiles,

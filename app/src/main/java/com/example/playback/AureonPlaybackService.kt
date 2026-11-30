@@ -6,22 +6,38 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionError
+import com.example.AureonApplication
 import com.example.MainActivity
 import com.example.model.AudioMetadata
+import com.example.repository.MusicLibraryRepository
 import com.example.utilities.Formatters
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.util.Collections
 
 /**
- * In-process bridge exposing genuine ExoPlayer audioSessionId and decoded stream Format
- * to the Equalizer controller and UI technical readout.
+ * In-process bridge exposing genuine ExoPlayer audioSessionId, decoded stream Format,
+ * and live Android Auto MediaLibrarySession connection status to the local UI.
  */
 object PlaybackEngineBridge {
     private val _audioSessionId = MutableStateFlow(0)
@@ -30,6 +46,9 @@ object PlaybackEngineBridge {
     private val _decodedFormat = MutableStateFlow<AudioMetadata?>(null)
     val decodedFormat: StateFlow<AudioMetadata?> = _decodedFormat.asStateFlow()
 
+    private val _isAndroidAutoConnected = MutableStateFlow(false)
+    val isAndroidAutoConnected: StateFlow<Boolean> = _isAndroidAutoConnected.asStateFlow()
+
     internal fun updateAudioSessionId(sessionId: Int) {
         if (sessionId > 0) _audioSessionId.value = sessionId
     }
@@ -37,12 +56,32 @@ object PlaybackEngineBridge {
     internal fun updateDecodedFormat(metadata: AudioMetadata?) {
         _decodedFormat.value = metadata
     }
+
+    internal fun updateAndroidAutoConnected(connected: Boolean) {
+        _isAndroidAutoConnected.value = connected
+    }
 }
 
-class AureonPlaybackService : MediaSessionService() {
+/**
+ * Unified Media3 MediaLibraryService powering:
+ * - Local phone, tablet, and native Android car UI via MediaController
+ * - Official Android Auto (USB & Wireless) browse, voice search, steering wheel controls,
+ *   and background playback resumption even when MainActivity is closed or screen is off.
+ */
+class AureonPlaybackService : MediaLibraryService() {
 
-    private var mediaSession: MediaSession? = null
+    private var mediaLibrarySession: MediaLibrarySession? = null
     private var player: ExoPlayer? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val connectedAutoPackages = Collections.synchronizedSet(mutableSetOf<String>())
+
+    @Volatile
+    private var latestSnapshot: AureonMediaLibraryTree.LibrarySnapshot =
+        AureonMediaLibraryTree.LibrarySnapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptySet())
+
+    private val libraryRepository: MusicLibraryRepository
+        get() = (application as AureonApplication).container.libraryRepository
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -81,29 +120,295 @@ class AureonPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        mediaSession = MediaSession.Builder(this, exoPlayer)
+        mediaLibrarySession = MediaLibrarySession.Builder(this, exoPlayer, AureonLibrarySessionCallback())
             .setSessionActivity(sessionActivityIntent)
             .build()
         player = exoPlayer
+
+        observeLocalLibraryForCarBrowse()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
+        mediaLibrarySession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val currentPlayer = mediaSession?.player
+        val currentPlayer = mediaLibrarySession?.player
         if (currentPlayer == null || !currentPlayer.playWhenReady || currentPlayer.mediaItemCount == 0) {
             stopSelf()
         }
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
+        serviceScope.cancel()
+        connectedAutoPackages.clear()
+        PlaybackEngineBridge.updateAndroidAutoConnected(false)
+        mediaLibrarySession?.run {
             player.release()
             release()
-            mediaSession = null
+            mediaLibrarySession = null
         }
         player = null
         super.onDestroy()
+    }
+
+    private fun observeLocalLibraryForCarBrowse() {
+        serviceScope.launch {
+            combine(
+                libraryRepository.tracksFlow,
+                libraryRepository.playlistsFlow,
+                libraryRepository.favoriteAlbumIds,
+            ) { tracks, playlists, favAlbumIds ->
+                AureonMediaLibraryTree.LibrarySnapshot.fromRaw(
+                    tracks = tracks,
+                    playlists = playlists,
+                    favoriteAlbumIds = favAlbumIds,
+                )
+            }.collect { snapshot ->
+                latestSnapshot = snapshot
+                val session = mediaLibrarySession ?: return@collect
+                session.notifyChildrenChanged(AureonMediaLibraryTree.ROOT_ID, 5, null)
+                session.notifyChildrenChanged(AureonMediaLibraryTree.ALBUMS_ID, snapshot.albums.size, null)
+                session.notifyChildrenChanged(AureonMediaLibraryTree.SONGS_ID, snapshot.playableTracks.size, null)
+                session.notifyChildrenChanged(AureonMediaLibraryTree.ARTISTS_ID, snapshot.artists.size, null)
+                session.notifyChildrenChanged(AureonMediaLibraryTree.PLAYLISTS_ID, snapshot.playlists.size, null)
+                val favCount = snapshot.albums.count { it.isFavorite } + snapshot.playableTracks.count { it.isFavorite }
+                session.notifyChildrenChanged(AureonMediaLibraryTree.FAVORITES_ID, favCount, null)
+            }
+        }
+    }
+
+    private suspend fun ensureSnapshotLoaded(): AureonMediaLibraryTree.LibrarySnapshot {
+        val current = latestSnapshot
+        if (current.playableTracks.isNotEmpty()) return current
+        val tracks = runCatching { libraryRepository.tracksFlow.first() }.getOrDefault(emptyList())
+        val playlists = runCatching { libraryRepository.playlistsFlow.first() }.getOrDefault(emptyList())
+        val favAlbums = runCatching { libraryRepository.favoriteAlbumIds.first() }.getOrDefault(emptySet())
+        return AureonMediaLibraryTree.LibrarySnapshot.fromRaw(tracks, playlists, favAlbums).also {
+            latestSnapshot = it
+        }
+    }
+
+    private fun isAndroidAutoController(controller: MediaSession.ControllerInfo): Boolean {
+        val pkg = controller.packageName
+        return pkg == "com.google.android.projection.gearhead" ||
+            pkg == "com.google.android.gms.car" ||
+            pkg.startsWith("com.android.car.media")
+    }
+
+    @OptIn(UnstableApi::class)
+    private inner class AureonLibrarySessionCallback : MediaLibrarySession.Callback {
+
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            if (isAndroidAutoController(controller)) {
+                connectedAutoPackages.add(controller.packageName)
+                PlaybackEngineBridge.updateAndroidAutoConnected(true)
+            }
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+        }
+
+        override fun onDisconnected(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ) {
+            if (connectedAutoPackages.remove(controller.packageName)) {
+                PlaybackEngineBridge.updateAndroidAutoConnected(connectedAutoPackages.isNotEmpty())
+            }
+            super.onDisconnected(session, controller)
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val rootParams = LibraryParams.Builder()
+                .setExtras(AureonMediaLibraryTree.buildRootParamsExtras())
+                .build()
+            val future = SettableFuture.create<LibraryResult<MediaItem>>()
+            future.set(LibraryResult.ofItem(AureonMediaLibraryTree.buildRootMediaItem(), rootParams))
+            return future
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            serviceScope.launch {
+                try {
+                    val snapshot = ensureSnapshotLoaded()
+                    val allChildren = AureonMediaLibraryTree.getChildren(snapshot, parentId)
+                    val paged = AureonMediaLibraryTree.paginate(allChildren, page, pageSize)
+                    future.set(LibraryResult.ofItemList(ImmutableList.copyOf(paged), params))
+                } catch (_: Exception) {
+                    future.set(LibraryResult.ofError(SessionError.ERROR_UNKNOWN))
+                }
+            }
+            return future
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val future = SettableFuture.create<LibraryResult<MediaItem>>()
+            serviceScope.launch {
+                val snapshot = ensureSnapshotLoaded()
+                val item = AureonMediaLibraryTree.getItem(snapshot, mediaId)
+                if (item != null) {
+                    future.set(LibraryResult.ofItem(item, null))
+                } else {
+                    future.set(LibraryResult.ofError(SessionError.ERROR_BAD_VALUE))
+                }
+            }
+            return future
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            val future = SettableFuture.create<LibraryResult<Void>>()
+            serviceScope.launch {
+                val snapshot = ensureSnapshotLoaded()
+                val matches = AureonMediaLibraryTree.searchPlayableTracks(snapshot, query)
+                session.notifySearchResultChanged(browser, query, matches.size, params)
+                future.set(LibraryResult.ofVoid())
+            }
+            return future
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val future = SettableFuture.create<LibraryResult<ImmutableList<MediaItem>>>()
+            serviceScope.launch {
+                val snapshot = ensureSnapshotLoaded()
+                val matches = AureonMediaLibraryTree.searchPlayableTracks(snapshot, query)
+                    .map { AureonMediaLibraryTree.buildTrackItem(it) }
+                val paged = AureonMediaLibraryTree.paginate(matches, page, pageSize)
+                future.set(LibraryResult.ofItemList(ImmutableList.copyOf(paged), params))
+            }
+            return future
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> {
+            val future = SettableFuture.create<MutableList<MediaItem>>()
+            serviceScope.launch {
+                val snapshot = ensureSnapshotLoaded()
+                val resolved = mutableListOf<MediaItem>()
+                for (item in mediaItems) {
+                    if (item.localConfiguration?.uri != null) {
+                        resolved.add(item)
+                        continue
+                    }
+                    val query = item.requestMetadata.searchQuery
+                    if (!query.isNullOrBlank()) {
+                        val matches = AureonMediaLibraryTree.searchPlayableTracks(snapshot, query)
+                        matches.forEach { resolved.add(AureonMediaLibraryTree.buildTrackItem(it)) }
+                    } else if (item.mediaId.isNotBlank()) {
+                        val (tracks, _) = AureonMediaLibraryTree.resolveTracksForMediaId(snapshot, item.mediaId)
+                        tracks.forEach { resolved.add(AureonMediaLibraryTree.buildTrackItem(it)) }
+                    }
+                }
+                future.set(resolved)
+            }
+            return future
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            serviceScope.launch {
+                val snapshot = ensureSnapshotLoaded()
+                // If local app already provided fully resolved playable URIs, pass directly with zero delay
+                if (mediaItems.isNotEmpty() && mediaItems.all { it.localConfiguration?.uri != null }) {
+                    future.set(
+                        MediaSession.MediaItemsWithStartPosition(
+                            mediaItems,
+                            startIndex.coerceIn(0, mediaItems.lastIndex),
+                            startPositionMs,
+                        )
+                    )
+                    return@launch
+                }
+
+                // Single item from Android Auto / voice search: expand to full album/playlist/search queue
+                val first = mediaItems.firstOrNull()
+                if (mediaItems.size == 1 && first != null) {
+                    val query = first.requestMetadata.searchQuery
+                    if (!query.isNullOrBlank()) {
+                        val matches = AureonMediaLibraryTree.searchPlayableTracks(snapshot, query)
+                            .map { AureonMediaLibraryTree.buildTrackItem(it) }
+                        future.set(MediaSession.MediaItemsWithStartPosition(matches, 0, 0L))
+                        return@launch
+                    }
+                    if (first.mediaId.isNotBlank()) {
+                        val (tracks, resolvedIdx) = AureonMediaLibraryTree.resolveTracksForMediaId(
+                            snapshot,
+                            first.mediaId,
+                        )
+                        val items = tracks.map { AureonMediaLibraryTree.buildTrackItem(it) }
+                        val safeIdx = if (items.isNotEmpty()) resolvedIdx.coerceIn(0, items.lastIndex) else 0
+                        future.set(MediaSession.MediaItemsWithStartPosition(items, safeIdx, 0L))
+                        return@launch
+                    }
+                }
+
+                // Multi-item resolution fallback
+                val resolved = mediaItems.flatMap { item ->
+                    if (item.localConfiguration?.uri != null) {
+                        listOf(item)
+                    } else {
+                        val track = snapshot.tracksById[item.mediaId]
+                        if (track != null) listOf(AureonMediaLibraryTree.buildTrackItem(track)) else emptyList()
+                    }
+                }
+                val safeStart = if (resolved.isNotEmpty()) startIndex.coerceIn(0, resolved.lastIndex) else 0
+                future.set(MediaSession.MediaItemsWithStartPosition(resolved, safeStart, startPositionMs))
+            }
+            return future
+        }
+
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            serviceScope.launch {
+                val snapshot = ensureSnapshotLoaded()
+                val savedIds = runCatching { libraryRepository.getSavedQueueTrackIds() }.getOrDefault(emptyList())
+                val restoredTracks = savedIds.mapNotNull { snapshot.tracksById[it] }
+                val finalTracks = restoredTracks.ifEmpty { snapshot.playableTracks.take(40) }
+                val items = finalTracks.map { AureonMediaLibraryTree.buildTrackItem(it) }
+                future.set(MediaSession.MediaItemsWithStartPosition(items, 0, 0L))
+            }
+            return future
+        }
     }
 
     @OptIn(UnstableApi::class)

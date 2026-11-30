@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import com.example.adaptive.LocalAdaptiveLayoutSpec
+import com.example.adaptive.PresentationMode
 import com.example.animations.CarouselEngine
 import com.example.gestures.carouselPointerGestures
 import com.example.model.Album
@@ -78,8 +80,8 @@ import kotlin.math.roundToInt
  * - Custom Compose Layout computing continuous width expansion/compression in O(visibleWindow)
  * - Direct finger-tracking horizontal drag with velocity-based inertia and automatic centering
  * - Immediate animation cancellation on new touch down
- * - Side spine tap centers & expands WITHOUT starting playback
- * - Center card tap opens AlbumDetailScreen
+ * - Preserves vinyl-spine aesthetic across phones, tablets, and parked automotive displays
+ * - Center card tap opens AlbumDetailScreen; side spine tap centers, expands, and confirms selection
  * - Long-press or "..." opens full contextual album menu
  * - 2-finger pinch zoom opens cover lightbox without accidental horizontal scroll
  */
@@ -105,11 +107,11 @@ fun AccordionAlbumCarousel(
     if (albums.isEmpty()) return
 
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val touchSlopPx = LocalViewConfiguration.current.touchSlop
-    val reduceMotion = remember(context) { GestureDefaults.isSystemReduceMotionEnabled(context) }
+    val spec = LocalAdaptiveLayoutSpec.current
+    val reduceMotion = spec.isSystemReduceMotion
 
     var contextMenuAlbum by remember { mutableStateOf<Album?>(null) }
     var zoomedAlbum by remember { mutableStateOf<Album?>(null) }
@@ -165,26 +167,79 @@ fun AccordionAlbumCarousel(
         val viewportWidthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val viewportHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
-        // Adaptive locked design dimensions: collapsed spine 40..64dp, expanded width driven by height & 1:1 cover ratio
+        // Adaptive locked design dimensions:
+        // On TABLET_LANDSCAPE, spec supplies exact DesignTokens (52dp spine, 6dp gap) with zero drift.
         val collapsedWidthPx = with(density) {
-            (DesignTokens.COLLAPSED_SPINE_WIDTH_DP / DesignTokens.CAROUSEL_DENSITY)
-                .coerceIn(40f, 64f).dp.toPx()
+            (spec.collapsedSpineWidthDp / DesignTokens.CAROUSEL_DENSITY)
+                .coerceIn(36f, 64f).dp.toPx()
         }
         val gapPx = with(density) {
-            (DesignTokens.ALBUM_GAP_DP / DesignTokens.CAROUSEL_DENSITY).coerceIn(4f, 8f).dp.toPx()
+            (spec.albumGapDp / DesignTokens.CAROUSEL_DENSITY).coerceIn(4f, 10f).dp.toPx()
         }
 
-        // Compute ideal expanded card width so top artwork remains 1:1 square with room for metadata & play button
-        val metadataFooterPx = with(density) { 148.dp.toPx() }
-        val maxCoverHeightPx = (viewportHeightPx * 0.94f - metadataFooterPx).coerceAtLeast(140f)
-        val desiredExpandedPx = (maxCoverHeightPx + with(density) { 28.dp.toPx() }) * DesignTokens.COVER_SIZE_SCALE
-        val expandedWidthPx = desiredExpandedPx.coerceIn(
-            minimumValue = (collapsedWidthPx * 2.8f).coerceAtMost(viewportWidthPx * 0.72f),
-            maximumValue = (viewportWidthPx * 0.44f).coerceAtLeast(collapsedWidthPx * 3.0f),
-        )
+        // Compute ideal expanded card width per presentation mode so top artwork stays 1:1 square
+        val expandedWidthPx = when (spec.mode) {
+            PresentationMode.PHONE_PORTRAIT -> {
+                val metadataFooterPx = with(density) { 140.dp.toPx() }
+                val maxCoverHeightPx = (viewportHeightPx * 0.94f - metadataFooterPx).coerceAtLeast(120f)
+                val heightDrivenPx = maxCoverHeightPx + with(density) { 24.dp.toPx() }
+                // Reserve space for at least 1 visible vinyl spine on each side
+                val maxForSideSpinesPx = (viewportWidthPx - (collapsedWidthPx + gapPx) * 2.2f)
+                    .coerceAtLeast(viewportWidthPx * 0.56f)
+                val widthTargetPx = (viewportWidthPx * 0.66f).coerceAtMost(maxForSideSpinesPx)
+                minOf(heightDrivenPx, widthTargetPx).coerceIn(
+                    minimumValue = (collapsedWidthPx * 3.0f).coerceAtMost(viewportWidthPx * 0.70f),
+                    maximumValue = (viewportWidthPx * 0.68f).coerceAtLeast(collapsedWidthPx * 3.0f),
+                )
+            }
+
+            PresentationMode.PHONE_LANDSCAPE -> {
+                val metadataFooterPx = with(density) {
+                    if (viewportHeightPx < with(density) { 260.dp.toPx() }) 98.dp.toPx() else 124.dp.toPx()
+                }
+                val maxCoverHeightPx = (viewportHeightPx * 0.94f - metadataFooterPx).coerceAtLeast(92f)
+                val desiredPx = maxCoverHeightPx + with(density) { 20.dp.toPx() }
+                desiredPx.coerceIn(
+                    minimumValue = (collapsedWidthPx * 2.6f).coerceAtMost(viewportWidthPx * 0.45f),
+                    maximumValue = (viewportWidthPx * 0.36f).coerceAtLeast(collapsedWidthPx * 2.8f),
+                )
+            }
+
+            PresentationMode.TABLET_PORTRAIT -> {
+                val metadataFooterPx = with(density) { 148.dp.toPx() }
+                val maxCoverHeightPx = (viewportHeightPx * 0.92f - metadataFooterPx).coerceAtLeast(160f)
+                val desiredPx = (maxCoverHeightPx + with(density) { 28.dp.toPx() }) * DesignTokens.COVER_SIZE_SCALE
+                desiredPx.coerceIn(
+                    minimumValue = (collapsedWidthPx * 3.2f).coerceAtMost(viewportWidthPx * 0.62f),
+                    maximumValue = (viewportWidthPx * 0.56f).coerceAtLeast(collapsedWidthPx * 3.4f),
+                )
+            }
+
+            PresentationMode.NATIVE_CAR -> {
+                val metadataFooterPx = with(density) { if (spec.isCompactHeight) 110.dp.toPx() else 148.dp.toPx() }
+                val maxCoverHeightPx = (viewportHeightPx * 0.94f - metadataFooterPx).coerceAtLeast(120f)
+                val desiredPx = (maxCoverHeightPx + with(density) { 26.dp.toPx() }) * DesignTokens.COVER_SIZE_SCALE
+                val maxRatio = if (spec.isWidePanoramic) 0.36f else 0.44f
+                desiredPx.coerceIn(
+                    minimumValue = (collapsedWidthPx * 2.8f).coerceAtMost(viewportWidthPx * 0.55f),
+                    maximumValue = (viewportWidthPx * maxRatio).coerceAtLeast(collapsedWidthPx * 3.0f),
+                )
+            }
+
+            PresentationMode.TABLET_LANDSCAPE, PresentationMode.ANDROID_AUTO -> {
+                // Exact reference tablet horizontal formula preserved untouched
+                val metadataFooterPx = with(density) { 148.dp.toPx() }
+                val maxCoverHeightPx = (viewportHeightPx * 0.94f - metadataFooterPx).coerceAtLeast(140f)
+                val desiredExpandedPx = (maxCoverHeightPx + with(density) { 28.dp.toPx() }) * DesignTokens.COVER_SIZE_SCALE
+                desiredExpandedPx.coerceIn(
+                    minimumValue = (collapsedWidthPx * 2.8f).coerceAtMost(viewportWidthPx * 0.72f),
+                    maximumValue = (viewportWidthPx * 0.44f).coerceAtLeast(collapsedWidthPx * 3.0f),
+                )
+            }
+        }
 
         val dragStepPx = ((expandedWidthPx - collapsedWidthPx) * 0.82f)
-            .coerceAtLeast(120f) / GestureDefaults.DRAG_SENSITIVITY.coerceIn(0.5f, 2.0f)
+            .coerceAtLeast(110f) / GestureDefaults.DRAG_SENSITIVITY.coerceIn(0.5f, 2.0f)
 
         val visibleRange = CarouselEngine.computeVisibleIndexRange(
             carouselPosition = pos,
@@ -250,7 +305,7 @@ fun AccordionAlbumCarousel(
                 .carouselPointerGestures(
                     key = albums.size,
                     scope = scope,
-                    pinchZoomEnabled = GestureDefaults.PINCH_ZOOM_ENABLED,
+                    pinchZoomEnabled = GestureDefaults.PINCH_ZOOM_ENABLED && !spec.isNativeCarMode,
                     touchSlopPx = touchSlopPx,
                     onTouchDownCancelAnimation = {
                         cancelPendingSnap()

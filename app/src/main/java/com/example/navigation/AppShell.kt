@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.adaptive.LocalAdaptiveLayoutSpec
 import com.example.model.SidebarPreferences
 import com.example.model.SidebarSection
 import com.example.ui.components.Sidebar
@@ -50,9 +51,12 @@ import com.example.ui.theme.AureonColors
 import com.example.ui.theme.LocalAureonColors
 
 /**
- * Adaptive AppShell for AUREON Hi-Fi:
- * - Landscape / Tablet widths (>= 640.dp): Left Sidebar rail + Right main column (TopNav, Content, persistent MiniPlayer)
- * - Portrait / Compact widths (< 640.dp): Main content + MiniPlayer + compact bottom navigation rail respecting navigationBars insets
+ * Adaptive AppShell for AUREON Hi-Fi driven by LocalAdaptiveLayoutSpec:
+ * - Tablet Landscape / Wide Tablet Portrait / Phone Landscape (>= 600dp):
+ *   Left Sidebar rail (76dp reference on Tablet, 60dp compact rail on Phone Landscape)
+ *   + Right main column (TopNav, Content, persistent MiniPlayer).
+ * - Phone Portrait / Narrow Portrait:
+ *   Main content + MiniPlayer + compact bottom navigation bar with zero overlap.
  */
 @Composable
 fun AppShell(
@@ -63,31 +67,39 @@ fun AppShell(
     miniPlayer: @Composable () -> Unit,
     content: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    applySafeDrawingInsets: Boolean = true,
 ) {
     val extended = LocalAureonColors.current
+    val spec = LocalAdaptiveLayoutSpec.current
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(extended.canvasBackground)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        val isTabletHorizontal = maxWidth >= 640.dp
+    val rootModifier = modifier
+        .fillMaxSize()
+        .background(extended.canvasBackground)
+        .let { base ->
+            if (applySafeDrawingInsets) base.windowInsetsPadding(WindowInsets.safeDrawing) else base
+        }
 
-        if (isTabletHorizontal) {
+    Box(modifier = rootModifier) {
+        if (spec.useLeftSidebar) {
+            val horizontalPad = if (spec.useCompactRail) 8.dp else 12.dp
+            val verticalPad = if (spec.isCompactHeight) 4.dp else 8.dp
+            val railGap = if (spec.useCompactRail) 8.dp else 12.dp
+            val playerGap = if (spec.isCompactHeight) 4.dp else 6.dp
+
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = horizontalPad, vertical = verticalPad),
             ) {
                 Sidebar(
                     activeSection = activeSection,
                     sidebarPreferences = sidebarPreferences,
                     onSelectSection = onSelectSection,
+                    compactRail = spec.useCompactRail,
                     modifier = Modifier.fillMaxHeight(),
                 )
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(railGap))
 
                 Column(
                     modifier = Modifier
@@ -106,17 +118,19 @@ fun AppShell(
                         content()
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(playerGap))
 
                     miniPlayer()
                 }
             }
         } else {
-            // Functional portrait layout without compromising the tablet horizontal shell
+            val horizontalPad = if (spec.widthDp < 380f) 8.dp else 10.dp
+            val verticalPad = if (spec.isCompactHeight) 4.dp else 6.dp
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = horizontalPad, vertical = verticalPad),
             ) {
                 if (topBar != null) {
                     topBar()
@@ -140,7 +154,6 @@ fun AppShell(
                     activeSection = activeSection,
                     sidebarPreferences = sidebarPreferences,
                     onSelectSection = onSelectSection,
-                    modifier = Modifier.navigationBarsPadding(),
                 )
             }
         }
@@ -165,7 +178,8 @@ private fun CompactBottomNavBar(
             .padding(horizontal = 4.dp, vertical = 4.dp)
             .animateContentSize(
                 animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-            ),
+            )
+            .testTag("compact_bottom_nav_bar"),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -190,7 +204,7 @@ private fun CompactBottomNavBar(
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) extended.dynamicAccent else Color.Transparent)
                         .clickable { onSelectSection(section) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                         .testTag(section.stableId),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -203,7 +217,7 @@ private fun CompactBottomNavBar(
                     Text(
                         text = section.label,
                         color = if (selected) extended.onDynamicAccent else AureonColors.TextSecondary,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         maxLines = 1,
                     )
                 }

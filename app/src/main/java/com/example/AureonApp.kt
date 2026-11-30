@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +37,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -53,14 +55,19 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.adaptive.LocalAdaptiveLayoutSpec
+import com.example.adaptive.PresentationMode
+import com.example.adaptive.rememberAdaptiveLayoutSpec
 import com.example.model.Album
 import com.example.model.AlbumColorPalette
 import com.example.model.LibraryCategory
 import com.example.model.Playlist
+import com.example.model.SelectionOrigin
 import com.example.model.SidebarSection
 import com.example.navigation.AppShell
 import com.example.ui.components.CategoryNavigation
 import com.example.ui.components.MiniPlayer
+import com.example.ui.layouts.NativeCarLayout
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.EqualizerScreen
 import com.example.ui.screens.FavoritesScreen
@@ -82,9 +89,10 @@ import kotlin.math.floor
 
 /**
  * Root AUREON Hi-Fi application composable.
- * Connects runtime permissions, SAF document pickers, dynamic palette theming,
- * independent carousel state, persistent MiniPlayer, full-screen NowPlayingScreen,
- * AlbumDetailScreen, PlaybackQueue, EqualizerScreen, and all library screens.
+ * Connects adaptive multi-device presentation (Phone Portrait/Landscape, Tablet Portrait/Landscape,
+ * Native Android Car, and external Android Auto via MediaLibraryService), runtime permissions,
+ * SAF document pickers, dynamic palette theming, independent carousel state, persistent MiniPlayer,
+ * NowPlayingScreen, AlbumDetailScreen, PlaybackQueue, EqualizerScreen, and all library screens.
  */
 @Composable
 fun AureonApp(
@@ -106,8 +114,10 @@ fun AureonApp(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val isAndroidAutoConnected by viewModel.isAndroidAutoConnected.collectAsStateWithLifecycle()
+    val lastSelectionOrigin by viewModel.lastSelectionOrigin.collectAsStateWithLifecycle()
 
-    // Continuous carousel position owned at app level so AlbumDetail back-navigation restores exact position
+    // Continuous carousel position owned at app level so AlbumDetail back-navigation & mode switches restore exact position
     val carouselPosition = remember { Animatable(0f) }
 
     // Modal / overlay navigation states
@@ -215,35 +225,37 @@ fun AureonApp(
             ?: AlbumColorPalette.Default
     }
 
-    AureonTheme(
-        amoledMode = appearance.amoledMode,
-        accentColor = animatedAccent,
-        accentBrightColor = animatedAccentBright,
-        useAccentForFavorites = !appearance.dynamicColorsEnabled,
-    ) {
-        Box(modifier = modifier.fillMaxSize()) {
-            AppShell(
-                activeSection = activeSidebar,
-                sidebarPreferences = appearance.sidebarPreferences,
-                onSelectSection = { section ->
-                    openedAlbumDetailId = null
-                    showEqualizer = false
-                    viewModel.selectSidebarSection(section)
-                },
-                topBar = if (activeSidebar == SidebarSection.LIBRARY && openedAlbumDetailId == null && !showEqualizer) {
-                    {
-                        CategoryNavigation(
-                            activeCategory = activeCategory,
-                            sortCriteria = preferences.sortCriteria,
-                            sortDirection = preferences.sortDirection,
-                            onSelectCategory = { viewModel.selectCategory(it) },
-                            onSelectSortCriteria = { viewModel.updateSortCriteria(it) },
-                            onSetSortDirection = { viewModel.setSortDirection(it) },
-                            onToggleSortDirection = { viewModel.toggleSortDirection() },
-                        )
-                    }
-                } else null,
-                miniPlayer = {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val adaptiveSpec = rememberAdaptiveLayoutSpec(
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            preference = appearance.interfaceMode,
+            isAndroidAutoConnected = isAndroidAutoConnected,
+        )
+
+        CompositionLocalProvider(LocalAdaptiveLayoutSpec provides adaptiveSpec) {
+            AureonTheme(
+                amoledMode = appearance.amoledMode,
+                accentColor = animatedAccent,
+                accentBrightColor = animatedAccentBright,
+                useAccentForFavorites = !appearance.dynamicColorsEnabled,
+            ) {
+                val topBarSlot: (@Composable () -> Unit)? =
+                    if (activeSidebar == SidebarSection.LIBRARY && openedAlbumDetailId == null && !showEqualizer) {
+                        {
+                            CategoryNavigation(
+                                activeCategory = activeCategory,
+                                sortCriteria = preferences.sortCriteria,
+                                sortDirection = preferences.sortDirection,
+                                onSelectCategory = { viewModel.selectCategory(it) },
+                                onSelectSortCriteria = { viewModel.updateSortCriteria(it) },
+                                onSetSortDirection = { viewModel.setSortDirection(it) },
+                                onToggleSortDirection = { viewModel.toggleSortDirection() },
+                            )
+                        }
+                    } else null
+
+                val miniPlayerSlot: @Composable () -> Unit = {
                     // Isolate playbackPositionMs collection inside MiniPlayer so carousel NEVER recomposes on progress ticks!
                     val livePositionMs by viewModel.playbackPositionMs.collectAsStateWithLifecycle()
                     MiniPlayer(
@@ -265,8 +277,9 @@ fun AureonApp(
                             }
                         },
                     )
-                },
-                content = {
+                }
+
+                val mainContentSlot: @Composable () -> Unit = {
                     val detailAlbum = openedAlbumDetailId?.let { id ->
                         libraryState.albums.firstOrNull { it.id == id }
                     }
@@ -355,6 +368,8 @@ fun AureonApp(
                             SettingsScreen(
                                 preferences = preferences,
                                 appearance = appearance,
+                                activePresentationMode = adaptiveSpec.mode,
+                                isAndroidAutoConnected = isAndroidAutoConnected,
                                 outputDevices = outputDevices,
                                 cacheSizeBytes = viewModel.getCacheSizeBytes(),
                                 totalTracksCount = libraryState.tracks.size,
@@ -372,6 +387,7 @@ fun AureonApp(
                                     viewModel.setSidebarSectionVisible(section, visible)
                                 },
                                 onResetSidebarDefaults = { viewModel.resetSidebarPreferences() },
+                                onSetInterfaceMode = { mode -> viewModel.setInterfaceMode(mode) },
                                 onResetAll = { viewModel.resetAllPreferences() },
                                 onOpenFolders = { viewModel.selectSidebarSection(SidebarSection.FOLDERS) },
                                 onRescanLibrary = { viewModel.scanLibrary() },
@@ -393,10 +409,13 @@ fun AureonApp(
                                 currentTrackTitle = playbackState.currentTrack?.title,
                                 isPlaying = playbackState.isPlaying,
                                 preferences = preferences,
+                                lastSelectionOrigin = lastSelectionOrigin,
                                 resolvePlaylistTracks = { viewModel.resolveTracksForPlaylist(it) },
                                 onExplorationStarted = { viewModel.onAlbumExploring() },
                                 onTransitionStarted = { albumId -> viewModel.onAlbumTransitioning(albumId) },
-                                onAlbumSelectionConfirmed = { albumId -> viewModel.onAlbumSelectionConfirmed(albumId) },
+                                onAlbumSelectionConfirmed = { albumId ->
+                                    viewModel.onAlbumSelectionConfirmed(albumId, SelectionOrigin.USER_GESTURE)
+                                },
                                 onOpenAlbumDetail = { openedAlbumDetailId = it.id },
                                 onPlayAlbum = { album ->
                                     if (album.id == playbackState.playingAlbumId) {
@@ -431,18 +450,62 @@ fun AureonApp(
                             )
                         }
                     }
-                },
-            )
+                }
 
-            // Interactive upward drag preview veil from MiniPlayer
-            if (nowPlayingDragPreview > 0.02f && !showNowPlaying) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = nowPlayingDragPreview * 0.55f }
-                        .background(Color.Black)
-                )
-            }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (adaptiveSpec.mode == PresentationMode.NATIVE_CAR) {
+                        NativeCarLayout(
+                            libraryState = libraryState,
+                            playbackState = playbackState,
+                            activeSection = activeSidebar,
+                            activeCategory = activeCategory,
+                            sidebarPreferences = appearance.sidebarPreferences,
+                            carouselPosition = carouselPosition,
+                            onSelectSection = { section ->
+                                openedAlbumDetailId = null
+                                showEqualizer = false
+                                viewModel.selectSidebarSection(section)
+                            },
+                            onSelectCategory = { category ->
+                                openedAlbumDetailId = null
+                                showEqualizer = false
+                                viewModel.selectCategory(category)
+                            },
+                            onStepAlbumConfirmed = { album, _ ->
+                                viewModel.onAlbumSelectionConfirmed(album.id, SelectionOrigin.USER_TAP)
+                            },
+                            onToggleFavoriteTrack = {
+                                playbackState.currentTrack?.let { viewModel.toggleTrackFavorite(it) }
+                            },
+                            onOpenQueue = { showQueuePanel = true },
+                            topBar = topBarSlot,
+                            miniPlayer = miniPlayerSlot,
+                            fullParkedContent = mainContentSlot,
+                        )
+                    } else {
+                        AppShell(
+                            activeSection = activeSidebar,
+                            sidebarPreferences = appearance.sidebarPreferences,
+                            onSelectSection = { section ->
+                                openedAlbumDetailId = null
+                                showEqualizer = false
+                                viewModel.selectSidebarSection(section)
+                            },
+                            topBar = topBarSlot,
+                            miniPlayer = miniPlayerSlot,
+                            content = mainContentSlot,
+                        )
+                    }
+
+                    // Interactive upward drag preview veil from MiniPlayer
+                    if (nowPlayingDragPreview > 0.02f && !showNowPlaying) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = nowPlayingDragPreview * 0.55f }
+                                .background(Color.Black)
+                        )
+                    }
 
             // Full-screen NowPlayingScreen overlay (preserves active playback seamlessly)
             AnimatedVisibility(
@@ -546,6 +609,8 @@ fun AureonApp(
                     addToPlaylistTrackIds = null
                 },
             )
+        }
+            }
         }
     }
 }
